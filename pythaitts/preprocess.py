@@ -346,6 +346,10 @@ def preprocess_text(
         'ไปเพ็ดชะบุรี'
     """
     result = text
+
+    result = re.sub(r"([าำิีึืุูเแโใไ])\1{2,}", lambda match: match.group()[0], result)
+    result = re.sub(r"([ก-ฮ])\1{2,}", lambda match: match.group()[0] * 3, result)
+    result = re.sub(r"([A-Za-z])\1{2,}", lambda match: match.group()[0] * 3, result)
     
     # Apply custom word dictionary replacements if provided
     if custom_dict is not None:
