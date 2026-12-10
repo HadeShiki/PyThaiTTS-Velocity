@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from setuptools import find_packages, setup, Extension
 from setuptools.command.build_ext import build_ext
+import os
 
 with open("README.md","r",encoding="utf-8-sig") as f:
     readme = f.read()
@@ -10,12 +11,13 @@ with open("requirements.txt","r",encoding="utf-8-sig") as f:
 
 try:
     import pybind11
+    compile_args = ["/std:c++17", "/O2"] if os.name == "nt" else ["-std=c++17", "-O3"]
     ext_modules = [Extension(
         "pythaitts._core",
         ["pythaitts/_core.cpp"],
         include_dirs=[pybind11.get_include()],
         language="c++",
-        extra_compile_args=["-std=c++17", "/std:c++17"],
+        extra_compile_args=compile_args,
     )]
 except ImportError:
     ext_modules = []
