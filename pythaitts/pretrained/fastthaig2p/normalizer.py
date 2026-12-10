@@ -34,6 +34,7 @@ limitations under the License.
 from __future__ import annotations
 import re
 from pythainlp.util import expand_maiyamok as _expand_maiyamok_pythainlp
+from pythaitts._native import normalize_text as _native_normalize_text
 
 # pythainlp defers its dictionary load to the first call — pay that cost at
 # import time rather than on the first online request containing ๆ (~330ms)
@@ -638,6 +639,7 @@ def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] 
     :param dict custom_dict: Optional custom word dictionary to protect custom words
         from being unintentionally expanded by abbreviations or normalizer rules.
     """
+    text = _native_normalize_text(text)
     text = _normalize_elongated_text(text)
     text = _expand_maiyamok(text)
     text = _thai_numerals_to_arabic(text)
