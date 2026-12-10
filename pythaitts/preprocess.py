@@ -1,92 +1,42 @@
 # -*- coding: utf-8 -*-
-"""
-Thai Text Preprocessing for TTS
+"""Thai text preprocessing for TTS.
 
-This module provides text preprocessing functions for Thai Text-to-Speech,
-including number to Thai text conversion and handling of Thai repetition character (ๆ).
+Number reading, ๆ expansion, elongation cleanup and phone numbers are shared
+with the G2P normalizer, so the rules live in :mod:`pythaitts.thai_text` and
+this module only decides the order in which to apply them.
 """
+from __future__ import annotations
+
 import json
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Union
 
-from pythaitts._native import expand_maiyamok as _native_expand_maiyamok
-from pythaitts._native import normalize_text as _native_normalize_text
-from pythaitts._native import num_to_thai as _native_num_to_thai
-
-
-# Thai number words
-# THAI_DIGITS is indexed by the digit itself (0-9) and is used when reading
-# numbers digit by digit (phone numbers, decimal fractions).
-THAI_DIGITS = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
-# THAI_ONES is indexed by a place value multiplier (0-9) and is used when
-# building written numbers (หนึ่งร้อย, สองพัน, ...). Index 0 is empty so that
-# callers can skip a place without a special case, mirroring THAI_TENS.
-THAI_ONES = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
-
-def _phone_digits_to_thai(digits: str) -> str:
-    groups = []
-    if len(digits) == 10:
-        groups = [digits[0:3], digits[3:6], digits[6:10]]
-    elif len(digits) == 9:
-        groups = [digits[0:2], digits[2:5], digits[5:9]]
-    else:
-        groups = [digits]
-    out_groups = []
-    for g in groups:
-        out_groups.append(" ".join(THAI_DIGITS[int(d)] for d in g))
-    return "  ".join(out_groups)
-
-def normalize_phone_numbers(text: str) -> str:
-    text = re.sub(r"โทร(\d)", r"โทร \1", text)
-    def repl(m):
-        digits = re.sub(r"\D", "", m.group(0))
-        if len(digits) < 9:
-            return m.group(0)
-        return _phone_digits_to_thai(digits)
-    text = re.sub(r"\b0[\d\- ]{8,}\d\b", repl, text)
-    return text
-THAI_TENS = ["", "สิบ", "ยี่สิบ", "สามสิบ", "สี่สิบ", "ห้าสิบ", "หกสิบ", "เจ็ดสิบ", "แปดสิบ", "เก้าสิบ"]
-_PHONE_PATTERN = re.compile(
-    r"(?<![\d.])(?:0\d{1,3}[-.]\d{3,4}[-.]\d{3,4}|0\d{8,9})(?![\d.])"
+from pythaitts.thai_text import (  # noqa: F401  (re-exported public names)
+    THAI_DIGITS,
+    THAI_ONES,
+    THAI_TENS,
+    collapse_elongation,
+    expand_maiyamok,
+    normalize_phone_numbers,
+    number_to_thai,
+    thai_numerals_to_arabic,
 )
-_PHONE_CONTEXT_PATTERN = re.compile(
-    rf"(โทร(?:ศัพท์)?)(\s*)({_PHONE_PATTERN.pattern})"
-)
-_PHONE_DIGITS = tuple(THAI_DIGITS)
 
-_IPA_TONES = set("˧˨˩˥˩˦˥˩˩˦↓↑→↘↗")
+__all__ = [
+    "THAI_DIGITS",
+    "THAI_ONES",
+    "THAI_TENS",
+    "num_to_thai",
+    "expand_maiyamok",
+    "preprocess_text",
+    "load_custom_dict",
+]
+
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+_IPA_TONES = set("˧˨˩˥˦↓↑→↘↗")
 _IPA_CHARS = set("ʔʰ̚ŋɕɔɛɯɤː̯")
-
-
-def _phone_number_text_to_thai(phone: str) -> str:
-    if phone.isdigit():
-        if len(phone) == 10:
-            parts = (phone[:3], phone[3:6], phone[6:])
-        else:
-            parts = (phone[:2], phone[2:5], phone[5:])
-    else:
-        parts = re.split(r"[-.]", phone)
-    return ", ".join(
-        " ".join(_PHONE_DIGITS[int(digit)] for digit in part)
-        for part in parts
-    )
-
-
-def _phone_number_to_thai(match: re.Match[str]) -> str:
-    return _phone_number_text_to_thai(match.group(0))
-
-
-def _normalize_phone_numbers(text: str) -> str:
-    def replace_phone_after_call_word(match: re.Match[str]) -> str:
-        return (
-            match.group(1)
-            + ", "
-            + _phone_number_text_to_thai(match.group(3))
-        )
-
-    text = _PHONE_CONTEXT_PATTERN.sub(replace_phone_after_call_word, text)
-    return _PHONE_PATTERN.sub(_phone_number_to_thai, text)
 
 
 def _is_ipa(pron: str) -> bool:
@@ -169,73 +119,15 @@ def load_custom_dict(
     raise TypeError(f"Unsupported custom_dict type: {type(custom_dict).__name__}")
 
 
-def _num_to_thai_under_hundred(num: int) -> str:
-    """
-    Convert numbers 0-99 to Thai text.
-    
-    :param int num: Number to convert (0-99)
-    :return: Thai text representation
-    :rtype: str
-    """
-    if num == 0:
-        return "ศูนย์"
-    elif num < 10:
-        return THAI_ONES[num]
-    elif num < 20:
-        if num == 10:
-            return "สิบ"
-        elif num == 11:
-            return "สิบเอ็ด"
-        else:
-            return "สิบ" + THAI_ONES[num % 10]
-    elif num < 100:
-        tens = num // 10
-        ones = num % 10
-        result = THAI_TENS[tens]
-        if ones == 1:
-            result += "เอ็ด"
-        elif ones > 1:
-            result += THAI_ONES[ones]
-        return result
-    return ""
-
-
-def _num_to_thai_under_thousand(num: int) -> str:
-    """
-    Convert numbers 0-999 to Thai text.
-    
-    :param int num: Number to convert (0-999)
-    :return: Thai text representation
-    :rtype: str
-    """
-    if num < 100:
-        return _num_to_thai_under_hundred(num)
-    
-    hundreds = num // 100
-    remainder = num % 100
-    
-    if hundreds == 1:
-        result = "หนึ่งร้อย"
-    elif hundreds == 2:
-        result = "สองร้อย"
-    else:
-        result = THAI_ONES[hundreds] + "ร้อย"
-    
-    if remainder > 0:
-        result += _num_to_thai_under_hundred(remainder)
-    
-    return result
-
-
 def num_to_thai(num_str: str) -> str:
     """
     Convert number string to Thai text.
     Supports integers and decimals.
-    
+
     :param str num_str: Number string to convert (e.g., "123", "1234", "12.5")
     :return: Thai text representation
     :rtype: str
-    
+
     Examples:
         >>> num_to_thai("0")
         'ศูนย์'
@@ -244,141 +136,27 @@ def num_to_thai(num_str: str) -> str:
         >>> num_to_thai("1000")
         'หนึ่งพัน'
     """
-    fast = _native_num_to_thai(str(num_str))
-    if fast is not None:
-        return fast
-
-    # Handle decimal numbers
-    if '.' in num_str:
-        integer_part, decimal_part = num_str.split('.')
-        result = num_to_thai(integer_part) + "จุด"
-        for digit in decimal_part:
-            result += THAI_ONES[int(digit)] if int(digit) > 0 else "ศูนย์"
-        return result
-    
-    # Convert to integer
-    try:
-        num = int(num_str)
-    except ValueError:
-        return num_str  # Return original if cannot convert
-    
-    if num == 0:
-        return "ศูนย์"
-    
-    if num < 0:
-        return "ลบ" + num_to_thai(str(-num))
-    
-    # Handle numbers by magnitude
-    if num < 1000:
-        return _num_to_thai_under_thousand(num)
-    elif num < 10000:
-        thousands = num // 1000
-        remainder = num % 1000
-        result = THAI_ONES[thousands] + "พัน"
-        if remainder > 0:
-            result += _num_to_thai_under_thousand(remainder)
-        return result
-    elif num < 100000:
-        ten_thousands = num // 10000
-        remainder = num % 10000
-        if ten_thousands == 1:
-            result = "หนึ่งหมื่น"
-        elif ten_thousands == 2:
-            result = "สองหมื่น"
-        else:
-            result = THAI_ONES[ten_thousands] + "หมื่น"
-        if remainder > 0:
-            thousands = remainder // 1000
-            if thousands > 0:
-                result += THAI_ONES[thousands] + "พัน"
-            remainder = remainder % 1000
-            if remainder > 0:
-                result += _num_to_thai_under_thousand(remainder)
-        return result
-    elif num < 1000000:
-        hundred_thousands = num // 100000
-        remainder = num % 100000
-        result = THAI_ONES[hundred_thousands] + "แสน"
-        if remainder > 0:
-            ten_thousands = remainder // 10000
-            if ten_thousands > 0:
-                result += THAI_ONES[ten_thousands] + "หมื่น"
-            remainder = remainder % 10000
-            thousands = remainder // 1000
-            if thousands > 0:
-                result += THAI_ONES[thousands] + "พัน"
-            remainder = remainder % 1000
-            if remainder > 0:
-                result += _num_to_thai_under_thousand(remainder)
-        return result
-    elif num < 10000000:
-        millions = num // 1000000
-        remainder = num % 1000000
-        result = THAI_ONES[millions] + "ล้าน"
-        if remainder > 0:
-            result += num_to_thai(str(remainder))
-        return result
-    else:
-        # For very large numbers, use a simple approach
-        millions = num // 1000000
-        remainder = num % 1000000
-        result = num_to_thai(str(millions)) + "ล้าน"
-        if remainder > 0:
-            result += num_to_thai(str(remainder))
-        return result
+    return number_to_thai(str(num_str))
 
 
-def expand_maiyamok(text: str) -> str:
-    """
-    Expand Thai repetition character (ๆ) by repeating the previous word or syllable.
-    
-    The mai yamok (ๆ) is a Thai repetition mark that indicates the previous 
-    word or syllable should be repeated.
-    
-    :param str text: Text containing ๆ character
-    :return: Text with ๆ expanded
-    :rtype: str
-    
-    Examples:
-        >>> expand_maiyamok("ช้าๆ")
-        'ช้าช้า'
-        >>> expand_maiyamok("ดีๆ")
-        'ดีดี'
-    """
-    if 'ๆ' not in text:
+def _apply_custom_dict(
+    text: str,
+    custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]],
+) -> str:
+    """Replace words using a custom dictionary, skipping IPA pronunciations."""
+    if custom_dict is None:
         return text
-
-    fast = _native_expand_maiyamok(text)
-    if fast is not None:
-        return fast
-    
-    result = []
-    i = 0
-    while i < len(text):
-        if text[i] == 'ๆ':
-            # Find the previous word/syllable to repeat
-            if result:
-                # Look back to find the word to repeat
-                # Thai words are typically separated by spaces or are continuous
-                # We'll repeat the last word or syllable
-                prev_text = ''.join(result)
-                
-                # Find the last word (sequence of Thai characters)
-                thai_char_pattern = r'[ก-๙]+'
-                matches = list(re.finditer(thai_char_pattern, prev_text))
-                if matches:
-                    last_match = matches[-1]
-                    word_to_repeat = last_match.group()
-                    result.append(word_to_repeat)
-                else:
-                    # If no Thai characters found, just skip the ๆ
-                    pass
-            i += 1
-        else:
-            result.append(text[i])
-            i += 1
-    
-    return ''.join(result)
+    replacements = {
+        word: pronunciation
+        for word, pronunciation in load_custom_dict(custom_dict).items()
+        if not _is_ipa(pronunciation)
+    }
+    if not replacements:
+        return text
+    pattern = re.compile(
+        "|".join(re.escape(word) for word in sorted(replacements, key=len, reverse=True))
+    )
+    return pattern.sub(lambda match: replacements[match.group(0)], text)
 
 
 def preprocess_text(
@@ -390,14 +168,14 @@ def preprocess_text(
     """
     Preprocess Thai text for TTS by converting numbers to text, expanding ๆ,
     and optionally applying custom word pronunciation substitutions.
-    
+
     :param str text: Input text to preprocess
     :param bool expand_numbers: Whether to convert numbers to Thai text (default: True)
     :param bool expand_maiyamok_char: Whether to expand ๆ character (default: True)
     :param custom_dict: Optional custom word dictionary for custom Thai pronunciation in words
     :return: Preprocessed text
     :rtype: str
-    
+
     Examples:
         >>> preprocess_text("ฉันมี 123 บาท")
         'ฉันมี หนึ่งร้อยยี่สิบสาม บาท'
@@ -408,40 +186,15 @@ def preprocess_text(
         >>> preprocess_text("ไปเพชรบุรี", custom_dict={"เพชรบุรี": "เพ็ดชะบุรี"})
         'ไปเพ็ดชะบุรี'
     """
-    result = _native_normalize_text(text)
+    result = collapse_elongation(text)
+    result = _apply_custom_dict(result, custom_dict)
 
-    result = re.sub(r"([าำิีึืุูเแโใไ])\1{2,}", lambda match: match.group()[0], result)
-    result = re.sub(r"([ก-ฮ])\1{2,}", lambda match: match.group()[0] * 3, result)
-    result = re.sub(r"([A-Za-z])\1{2,}", lambda match: match.group()[0] * 3, result)
-    
-    # Apply custom word dictionary replacements if provided
-    if custom_dict is not None:
-        cd = load_custom_dict(custom_dict)
-        # Filter for text pronunciations (exclude IPA strings like /.../)
-        text_replacements = {
-            k: v for k, v in cd.items()
-            if not _is_ipa(v)
-        }
-        if text_replacements:
-            pattern = re.compile(
-                "|".join(re.escape(k) for k in sorted(text_replacements.keys(), key=len, reverse=True))
-            )
-            result = pattern.sub(lambda m: text_replacements[m.group(0)], result)
-
-    # Expand mai yamok (ๆ) first
     if expand_maiyamok_char:
         result = expand_maiyamok(result)
-    
-    # Convert numbers to Thai text
-    if expand_numbers:
-        result = _normalize_phone_numbers(result)
 
-        # Find all numbers in the text and replace them
-        def replace_number(match):
-            return num_to_thai(match.group())
-        
-        # Match integers and decimals, including optional negative sign
-        # Handles: -5, 123, 123.45
-        result = re.sub(r'-?\d+(?:\.\d+)?', replace_number, result)
-    
+    if expand_numbers:
+        result = thai_numerals_to_arabic(result)
+        result = normalize_phone_numbers(result)
+        result = _NUMBER.sub(lambda match: num_to_thai(match.group()), result)
+
     return result

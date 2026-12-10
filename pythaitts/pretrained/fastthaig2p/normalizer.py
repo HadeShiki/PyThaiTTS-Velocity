@@ -33,33 +33,16 @@ limitations under the License.
 
 from __future__ import annotations
 import re
-from pythainlp.util import expand_maiyamok as _expand_maiyamok_pythainlp
-from pythaitts._native import normalize_text as _native_normalize_text
-from pythaitts.preprocess import (
-    _normalize_phone_numbers,
+from pythaitts.thai_text import (
+    THAI_DIGITS,
+    collapse_elongation,
+    digits_to_thai,
+    expand_maiyamok,
+    integer_to_thai,
+    normalize_phone_numbers,
+    number_to_thai,
+    thai_numerals_to_arabic,
 )
-
-# pythainlp defers its dictionary load to the first call — pay that cost at
-# import time rather than on the first online request containing ๆ (~330ms)
-_expand_maiyamok_pythainlp("ๆ")
-
-THAI_DIGITS = {
-    "0": "ศูนย์",
-    "1": "หนึ่ง",
-    "2": "สอง",
-    "3": "สาม",
-    "4": "สี่",
-    "5": "ห้า",
-    "6": "หก",
-    "7": "เจ็ด",
-    "8": "แปด",
-    "9": "เก้า",
-}
-
-THAI_NUMERAL_MAP = {
-    "๐": "0", "๑": "1", "๒": "2", "๓": "3", "๔": "4",
-    "๕": "5", "๖": "6", "๗": "7", "๘": "8", "๙": "9",
-}
 
 LETTER_TO_THAI = {
     "A": "เอ", "B": "บี", "C": "ซี", "D": "ดี", "E": "อี",
@@ -269,7 +252,6 @@ _UNIT_PATTERN = re.compile(
     r"(?<=\d)\s*(" + "|".join(re.escape(k) for k in sorted(UNITS.keys(), key=len, reverse=True)) + r")"
 )
 
-_THAI_NUMERAL_PATTERN = re.compile(r"[๐-๙]+")
 # optional trailing นาฬิกา / น. is consumed so "8:00 น." doesn't duplicate it
 _TIME_PATTERN = re.compile(r"\b(\d{1,2}):(\d{2})(?:\s*(?:นาฬิกา|น\.))?")
 _EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -283,71 +265,6 @@ _ABBREV_PATTERN = re.compile(
     "|".join(re.escape(k) for k in sorted(ABBREVIATIONS.keys(), key=len, reverse=True))
 )
 _LATIN_RESIDUE_PATTERN = re.compile(r"[A-Za-z]+")
-
-
-def _number_group_to_thai(n: int) -> str:
-    if n == 0:
-        return ""
-    parts = []
-    remaining = n
-    for place in [100000, 10000, 1000, 100, 10, 1]:
-        digit = remaining // place
-        remaining = remaining % place
-        if digit == 0:
-            continue
-        if place == 1:
-            if n > 1 and digit == 1:
-                parts.append("เอ็ด")
-            else:
-                parts.append(THAI_DIGITS[str(digit)])
-        elif place == 10:
-            if digit == 1:
-                parts.append("สิบ")
-            elif digit == 2:
-                parts.append("ยี่สิบ")
-            else:
-                parts.append(THAI_DIGITS[str(digit)] + "สิบ")
-        elif place == 100:
-            parts.append(THAI_DIGITS[str(digit)] + "ร้อย")
-        elif place == 1000:
-            parts.append(THAI_DIGITS[str(digit)] + "พัน")
-        elif place == 10000:
-            parts.append(THAI_DIGITS[str(digit)] + "หมื่น")
-        elif place == 100000:
-            parts.append(THAI_DIGITS[str(digit)] + "แสน")
-    return "".join(parts)
-
-
-def _integer_to_thai(n: int) -> str:
-    if n == 0:
-        return "ศูนย์"
-    if n < 0:
-        return "ลบ" + _integer_to_thai(-n)
-    parts = []
-    million_count = 0
-    while n > 0:
-        group = n % 1000000
-        n = n // 1000000
-        if group > 0:
-            group_text = _number_group_to_thai(group)
-            suffix = "ล้าน" * million_count
-            parts.append(group_text + suffix)
-        million_count += 1
-    return "".join(reversed(parts))
-
-
-def _decimal_to_thai(text: str) -> str:
-    if "." in text:
-        integer_part, decimal_part = text.split(".", 1)
-        integer_part = integer_part or "0"
-        int_thai = _integer_to_thai(int(integer_part))
-        dec_thai = "".join(THAI_DIGITS[d] for d in decimal_part)
-        return int_thai + "จุด" + dec_thai
-    return _integer_to_thai(int(text))
-
-
-def _digits_to_thai(digits: str) -> str:
-    return "".join(THAI_DIGITS[d] for d in digits)
 
 
 _EMAIL_SEPARATORS = {"@": " แอท ", ".": " ดอท ", "-": " ขีด ", "_": " ขีดล่าง "}
@@ -372,7 +289,7 @@ def _email_to_thai(match: re.Match) -> str:
             out.append(
                 _EMAIL_WORDS.get(token.lower())
                 or "".join(
-                    THAI_DIGITS[c] if c.isdigit() else LETTER_TO_THAI.get(c.upper(), c)
+                    THAI_DIGITS[int(c)] if c.isdigit() else LETTER_TO_THAI.get(c.upper(), c)
                     for c in token
                 )
             )
@@ -390,9 +307,9 @@ def _email_to_thai(match: re.Match) -> str:
 
 def _time_to_thai(match: re.Match) -> str:
     hours, minutes = int(match.group(1)), int(match.group(2))
-    result = _integer_to_thai(hours) + "นาฬิกา"
+    result = integer_to_thai(hours) + "นาฬิกา"
     if minutes:
-        result += _integer_to_thai(minutes) + "นาที"
+        result += integer_to_thai(minutes) + "นาที"
     return result
 
 
@@ -401,7 +318,7 @@ def _alphanum_to_thai(match: re.Match) -> str:
     result = []
     for char in token:
         if char.isdigit():
-            result.append(THAI_DIGITS[char])
+            result.append(THAI_DIGITS[int(char)])
         elif char.upper() in LETTER_TO_THAI:
             result.append(LETTER_TO_THAI[char.upper()])
         elif char == "-":
@@ -412,31 +329,23 @@ def _alphanum_to_thai(match: re.Match) -> str:
 
 
 def _strip_commas_and_convert(match: re.Match) -> str:
-    return _decimal_to_thai(match.group(0).replace(",", ""))
+    return number_to_thai(match.group(0).replace(",", ""))
 
 
 def _number_or_id_to_thai(match: re.Match) -> str:
     text = match.group(0)
     raw = text.lstrip("-")
     negative = text.startswith("-")
+    integer_part, _, decimal_part = raw.partition(".")
 
-    if "." in raw:
-        integer_part, _ = raw.split(".", 1)
-    else:
-        integer_part = raw
-
+    # Long numbers are identifiers, not quantities: read them digit by digit.
     if len(integer_part) >= 7:
-        result = _digits_to_thai(raw.replace(".", "จุด").replace("-", ""))
-        if "." in raw:
-            int_p, dec_p = raw.split(".", 1)
-            result = _digits_to_thai(int_p) + "จุด" + _digits_to_thai(dec_p)
-        else:
-            result = _digits_to_thai(integer_part)
-        if negative:
-            result = "ลบ" + result
-        return result
+        result = digits_to_thai(integer_part)
+        if decimal_part:
+            result += "จุด" + digits_to_thai(decimal_part)
+        return ("ลบ" if negative else "") + result
 
-    return _decimal_to_thai(text)
+    return number_to_thai(text)
 
 
 def _expand_abbreviations(text: str, custom_dict: Optional[dict] = None) -> str:
@@ -605,25 +514,6 @@ def _expand_units(text: str) -> str:
     return _UNIT_PATTERN.sub(lambda m: UNITS[m.group(1)], text)
 
 
-def _expand_maiyamok(text: str) -> str:
-    if "ๆ" not in text:
-        return text
-    return "".join(_expand_maiyamok_pythainlp(text))
-
-
-def _thai_numerals_to_arabic(text: str) -> str:
-    for thai, arabic in THAI_NUMERAL_MAP.items():
-        text = text.replace(thai, arabic)
-    return text
-
-
-def _normalize_elongated_text(text: str) -> str:
-    text = re.sub(r"([าำิีึืุูเแโใไ])\1{2,}", lambda match: match.group()[0], text)
-    text = re.sub(r"([ก-ฮ])\1{2,}", lambda match: match.group()[0] * 3, text)
-    text = re.sub(r"([A-Za-z])\1{2,}", lambda match: match.group()[0] * 3, text)
-    return text
-
-
 def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] = None) -> str:
     """Normalize text for TTS: convert numbers, abbreviations, and special
     characters to speakable Thai words.
@@ -635,21 +525,16 @@ def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] 
     :param dict custom_dict: Optional custom word dictionary to protect custom words
         from being unintentionally expanded by abbreviations or normalizer rules.
     """
-    # The accelerated normalizer expands Thai abbreviations on its own, which
-    # would override a custom_dict entry such as "ก.พ." — so it is only used
-    # when no custom dictionary is in play.
-    if not custom_dict:
-        text = _native_normalize_text(text)
-    text = _normalize_elongated_text(text)
-    text = _expand_maiyamok(text)
-    text = _thai_numerals_to_arabic(text)
+    text = collapse_elongation(text)
+    text = expand_maiyamok(text)
+    text = thai_numerals_to_arabic(text)
     text = _EMAIL_PATTERN.sub(_email_to_thai, text)
     text = _expand_en_contractions(text)
     text = _expand_english_abbrevs(text, custom_dict=custom_dict)
     text = _expand_units(text)
     text = _expand_symbols(text)
     text = _TIME_PATTERN.sub(_time_to_thai, text)
-    text = _normalize_phone_numbers(text)
+    text = normalize_phone_numbers(text)
     text = _ALPHANUM_ID_PATTERN.sub(_alphanum_to_thai, text)
     text = _COMMA_NUMBER_PATTERN.sub(_strip_commas_and_convert, text)
     text = _NUMBER_PATTERN.sub(_number_or_id_to_thai, text)
