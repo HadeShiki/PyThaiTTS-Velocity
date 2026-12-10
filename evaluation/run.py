@@ -24,7 +24,7 @@ def synthesize(
     manifest_path = system_dir / "manifest.csv"
 
     with open(manifest_path, "w", encoding="utf-8-sig", newline="") as manifest_file:
-        fields = ("case_id", "category", "text", "audio_path", "generation_seconds", "audio_seconds")
+        fields = ("case_id", "category", "text", "audio_path", "generation_seconds", "audio_seconds", "rtf")
         writer = csv.DictWriter(manifest_file, fieldnames=fields)
         writer.writeheader()
         for case in cases:
@@ -42,6 +42,7 @@ def synthesize(
                     "audio_path": audio_path.name,
                     "generation_seconds": f"{generation_seconds:.6f}",
                     "audio_seconds": f"{audio_seconds:.6f}",
+                    "rtf": f"{generation_seconds / audio_seconds:.6f}" if audio_seconds > 0 else "",
                 }
             )
 

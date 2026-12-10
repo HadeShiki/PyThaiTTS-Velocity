@@ -10,11 +10,14 @@ from pathlib import Path
 
 from pythaitts.audio import to_waveform, write_wav
 from pythaitts.preprocess import (
+    clean_llm_text,
     preprocess_text,
     num_to_thai,
     expand_maiyamok,
     load_custom_dict,
+    save_custom_dict,
 )
+from pythaitts.ssml import is_ssml, parse_ssml, strip_ssml
 from pythaitts.pretrained.fastthaig2p.en_g2p import (
     EnglishG2P,
     en_g2p,
@@ -185,7 +188,12 @@ class TTS:
         """
         if self.pretrained == "lunarlist_onnx":
             from pythaitts.pretrained.lunarlist_onnx import LunarlistONNX
-            self.model = LunarlistONNX()
+            session_kwargs = {
+                key: kwargs[key]
+                for key in ("providers", "intra_op_threads", "inter_op_threads", "graph_optimization_level")
+                if key in kwargs
+            }
+            self.model = LunarlistONNX(**session_kwargs)
         elif self.pretrained == "khanomtan":
             from pythaitts.pretrained.khanomtan_tts import KhanomTan
             self.model = KhanomTan(mode=self.mode, version=version)
@@ -231,6 +239,28 @@ class TTS:
         self.custom_dict = custom_dict
         if hasattr(self.model, "set_custom_dict"):
             self.model.set_custom_dict(custom_dict)
+
+    def save_custom_dict(self, path) -> Path:
+        """Persist the current custom dictionary to a JSON lexicon file."""
+        data = load_custom_dict(self.custom_dict) if self.custom_dict is not None else {}
+        return save_custom_dict(data, path)
+
+    def add_custom_word(self, word: str, pronunciation: str, lexicon_path=None):
+        """Add one pronunciation to the custom dictionary (optionally persisted)."""
+        if not isinstance(self.custom_dict, dict):
+            self.custom_dict = (
+                load_custom_dict(self.custom_dict) if self.custom_dict is not None else {}
+            )
+        entry = {str(word).strip(): str(pronunciation).strip()}
+        self.custom_dict.update(entry)
+        if hasattr(self.model, "add_custom_dict"):
+            self.model.add_custom_dict(entry)
+        if lexicon_path is not None:
+            target = Path(lexicon_path)
+            merged = load_custom_dict(target) if target.exists() else {}
+            merged.update(self.custom_dict)
+            save_custom_dict(merged, target)
+        return self.custom_dict
 
     def _map_speaker(self, speaker_idx):
         if self.pretrained in ("fastthaig2p", "FastThaiG2P"):
@@ -306,6 +336,82 @@ class TTS:
         write_wav(filename, joined, self.sample_rate)
         return str(filename)
 
+    def _tts_ssml(
+        self,
+        text,
+        speaker_idx,
+        language_idx,
+        return_type,
+        filename,
+        preprocess,
+        clean_llm,
+        custom_dict,
+        kwargs,
+    ):
+        """Synthesize SSML-lite: per-segment speed/gain plus real silence breaks."""
+        import numpy as np
+
+        from pythaitts.realtime import crossfade_audio
+
+        segments = [seg for seg in parse_ssml(text) if seg.text]
+        base_speed = kwargs.get("speed")
+        joined = None
+
+        def _append(audio, with_crossfade):
+            nonlocal joined
+            if audio is None or len(audio) == 0:
+                return
+            if joined is None:
+                joined = audio
+            elif with_crossfade:
+                joined = crossfade_audio(joined, audio, 5.0, self.sample_rate)
+            else:
+                joined = np.concatenate([joined, audio])
+
+        for segment in segments:
+            segment_kwargs = dict(kwargs)
+            if segment.speed != 1.0:
+                segment_kwargs["speed"] = (
+                    float(base_speed) if base_speed else 1.0
+                ) * segment.speed
+            audio = to_waveform(
+                self.tts(
+                    segment.text,
+                    speaker_idx=speaker_idx,
+                    language_idx=language_idx,
+                    return_type="waveform",
+                    filename=None,
+                    preprocess=preprocess,
+                    custom_dict=custom_dict,
+                    ssml=False,
+                    clean_llm=clean_llm,
+                    **segment_kwargs,
+                )
+            )
+            if segment.gain_db:
+                audio = to_waveform(audio * (10.0 ** (segment.gain_db / 20.0)))
+            if segment.pause_before_ms > 0 and joined is not None:
+                silence = np.zeros(
+                    int(round(self.sample_rate * segment.pause_before_ms / 1000.0)),
+                    dtype=np.float32,
+                )
+                _append(silence, with_crossfade=False)
+                _append(audio, with_crossfade=False)
+            else:
+                _append(audio, with_crossfade=True)
+
+        if joined is None:
+            joined = to_waveform([])
+        if return_type == "waveform":
+            return joined
+        if filename is None:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
+                filename = fp.name
+        write_wav(filename, joined, self.sample_rate)
+        return str(filename)
+
     def tts(
         self,
         text: str,
@@ -315,6 +421,8 @@ class TTS:
         filename: str = None,
         preprocess: bool = True,
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
+        ssml: bool = True,
+        clean_llm: bool = True,
         **kwargs,
     ):
         """
@@ -327,20 +435,37 @@ class TTS:
         :param str filename: path filename for save wav file if return_type is file.
         :param bool preprocess: whether to preprocess text (convert numbers to Thai text and expand ๆ). Default is True.
         :param custom_dict: Optional custom word dictionary for custom Thai pronunciation in words
+        :param bool ssml: Interpret SSML-lite markup (break/prosody); False flattens tags to plain text
+        :param bool clean_llm: Strip Markdown/HTML/URL/emoji decoration during preprocessing
         :param kwargs: Additional parameters passed to the underlying model.
         """
         effective_custom_dict = (
             custom_dict if custom_dict is not None else getattr(self, "custom_dict", None)
         )
 
+        if is_ssml(text):
+            if ssml:
+                return self._tts_ssml(
+                    text,
+                    speaker_idx=speaker_idx,
+                    language_idx=language_idx,
+                    return_type=return_type,
+                    filename=filename,
+                    preprocess=preprocess,
+                    clean_llm=clean_llm,
+                    custom_dict=effective_custom_dict,
+                    kwargs=kwargs,
+                )
+            text = strip_ssml(text)
+
         # Preprocess text if requested
         if preprocess:
             from pythaitts.preprocess import preprocess_text
 
             if self.pretrained not in ("fastthaig2p", "FastThaiG2P") and effective_custom_dict:
-                text = preprocess_text(text, custom_dict=effective_custom_dict)
+                text = preprocess_text(text, custom_dict=effective_custom_dict, clean_llm=clean_llm)
             else:
-                text = preprocess_text(text)
+                text = preprocess_text(text, clean_llm=clean_llm)
         elif self.pretrained not in ("fastthaig2p", "FastThaiG2P") and effective_custom_dict:
             from pythaitts.preprocess import preprocess_text
 
@@ -349,6 +474,7 @@ class TTS:
                 expand_numbers=False,
                 expand_maiyamok_char=False,
                 custom_dict=effective_custom_dict,
+                clean_llm=clean_llm,
             )
         
         if self._exceeds_phoneme_limit(text, effective_custom_dict):
@@ -415,6 +541,7 @@ class TTS:
         preprocess: bool = True,
         max_phonemes: int = 400,
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
+        clean_llm: bool = True,
         **kwargs,
     ):
         """
@@ -433,6 +560,8 @@ class TTS:
         effective_custom_dict = (
             custom_dict if custom_dict is not None else getattr(self, "custom_dict", None)
         )
+        stream_kwargs = dict(kwargs)
+        stream_kwargs.setdefault("clean_llm", clean_llm)
 
         if self.pretrained in ("fastthaig2p", "FastThaiG2P"):
             if speaker_idx in ("Linda", "newvoice_female", None):
@@ -445,7 +574,7 @@ class TTS:
                 preprocess=preprocess,
                 max_phonemes=max_phonemes,
                 custom_dict=effective_custom_dict,
-                **kwargs,
+                **stream_kwargs,
             )
         elif self.pretrained in ("makham", "MakHamTTS"):
             if speaker_idx in ("Linda", "thai_som", None):
@@ -458,7 +587,7 @@ class TTS:
                 preprocess=preprocess,
                 max_phonemes=max_phonemes,
                 custom_dict=effective_custom_dict,
-                **kwargs,
+                **stream_kwargs,
             )
         elif self.pretrained in ("makham_paradee", "MakHamTTS_paradee"):
             return self.model.stream(
@@ -469,7 +598,7 @@ class TTS:
                 preprocess=preprocess,
                 max_phonemes=max_phonemes,
                 custom_dict=effective_custom_dict,
-                **kwargs,
+                **stream_kwargs,
             )
         else:
             from pythaitts.realtime import stream_text_to_chunks
@@ -480,6 +609,7 @@ class TTS:
                     max_phonemes=max_phonemes,
                     preprocess=preprocess,
                     custom_dict=effective_custom_dict,
+                    clean_llm=clean_llm,
                 ):
                     yield self.tts(
                         text=chunk,
@@ -487,12 +617,26 @@ class TTS:
                         return_type=return_type,
                         preprocess=False,
                         custom_dict=effective_custom_dict,
+                        clean_llm=False,
                         **kwargs,
                     )
 
             return _gen()
 
     tts_stream = stream
+
+    async def atts(self, *args, **kwargs):
+        """Async version of :meth:`tts` (runs synthesis in a worker thread)."""
+        import asyncio
+
+        return await asyncio.to_thread(self.tts, *args, **kwargs)
+
+    async def astream(self, *args, **kwargs):
+        """Async generator version of :meth:`stream`."""
+        from pythaitts.realtime import aiter_sync
+
+        async for chunk in aiter_sync(self.stream(*args, **kwargs)):
+            yield chunk
 
 
 __all__ = [
@@ -509,7 +653,12 @@ __all__ = [
     "MakHamTTS",
     "MakHamTTSParadee",
     "preprocess_text",
+    "clean_llm_text",
     "load_custom_dict",
+    "save_custom_dict",
+    "parse_ssml",
+    "is_ssml",
+    "strip_ssml",
     "num_to_thai",
     "expand_maiyamok",
     "chunk_text",

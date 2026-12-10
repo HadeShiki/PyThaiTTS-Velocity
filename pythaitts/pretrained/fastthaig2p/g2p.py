@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Union
 
@@ -44,6 +46,10 @@ class G2P:
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
     ):
         self._tokenizer = Tokenizer(dict_path)
+        self._convert_lock = threading.RLock()
+        self._convert_cache: OrderedDict = OrderedDict()
+        self._convert_cache_limit = 1024
+        self._custom_version = 0
         ipa_path = Path(ipa_path)
         self._ipa = json.loads(ipa_path.read_text(encoding="utf-8"))
         self.use_espeak = use_espeak
@@ -56,6 +62,7 @@ class G2P:
         self, custom_dict: Union[Dict[str, str], str, Path, Iterable[Any]]
     ) -> None:
         """Add custom word pronunciations to the G2P engine."""
+        self._custom_version += 1
         loaded = load_custom_dict(custom_dict)
         for word, pron in loaded.items():
             self._custom_dict[word] = pron
@@ -72,6 +79,7 @@ class G2P:
 
     def remove_custom_word(self, word: str) -> None:
         """Remove a word from the custom dictionary."""
+        self._custom_version += 1
         word = str(word).strip()
         if word in self._custom_dict:
             del self._custom_dict[word]
@@ -81,6 +89,7 @@ class G2P:
 
     def clear_custom_dict(self) -> None:
         """Clear all custom word pronunciations."""
+        self._custom_version += 1
         keys_to_remove = list(self._custom_dict.keys())
         self._custom_dict.clear()
         self._custom_ipa.clear()
@@ -110,7 +119,43 @@ class G2P:
                 phonemes.append(fallback_g2p(token))
         return " ".join(phonemes)
 
+    def _cache_key(self, text: str, custom_dict) -> Optional[tuple]:
+        if custom_dict is None:
+            return ("inst", self._custom_version, text)
+        if isinstance(custom_dict, dict):
+            fingerprint = tuple(
+                sorted((str(k), str(v)) for k, v in custom_dict.items())
+            )
+            return ("dict", self._custom_version, fingerprint, text)
+        if isinstance(custom_dict, (str, Path)):
+            path = Path(custom_dict)
+            if path.exists():
+                return ("file", self._custom_version, str(path), path.stat().st_mtime_ns, text)
+        return None
+
     def convert(
+        self,
+        text: str,
+        custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
+    ) -> str:
+        # Per-call custom_dict temporarily mutates tokenizer state, so
+        # conversions on a shared instance must not interleave. Results are
+        # LRU-cached (chunking re-converts many overlapping candidates).
+        with self._convert_lock:
+            cache_key = self._cache_key(text, custom_dict)
+            if cache_key is not None:
+                cached = self._convert_cache.get(cache_key)
+                if cached is not None:
+                    self._convert_cache.move_to_end(cache_key)
+                    return cached
+            result = self._convert(text, custom_dict=custom_dict)
+            if cache_key is not None:
+                self._convert_cache[cache_key] = result
+                while len(self._convert_cache) > self._convert_cache_limit:
+                    self._convert_cache.popitem(last=False)
+            return result
+
+    def _convert(
         self,
         text: str,
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
@@ -158,3 +203,31 @@ class G2P:
         finally:
             if temp_keys:
                 self._tokenizer.remove_words(temp_keys)
+
+
+_SHARED_G2P: Dict[tuple, G2P] = {}
+_SHARED_G2P_LOCK = threading.Lock()
+
+
+def get_shared_g2p(
+    dict_path: Path | str = DEFAULT_DICT_PATH,
+    ipa_path: Path | str = DEFAULT_IPA_PATH,
+    use_espeak: bool = False,
+) -> G2P:
+    """Return a process-wide shared ``G2P`` for the default resources.
+
+    Constructing a ``G2P`` loads the 62k dictionary/IPA data; callers that
+    only convert text (realtime chunking) should reuse one instance.
+    ``convert`` is lock-guarded, so sharing across threads is safe.
+    """
+    key = (str(dict_path), str(ipa_path), bool(use_espeak))
+    instance = _SHARED_G2P.get(key)
+    if instance is None:
+        with _SHARED_G2P_LOCK:
+            instance = _SHARED_G2P.get(key)
+            if instance is None:
+                instance = G2P(
+                    dict_path=dict_path, ipa_path=ipa_path, use_espeak=use_espeak
+                )
+                _SHARED_G2P[key] = instance
+    return instance

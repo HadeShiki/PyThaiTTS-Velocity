@@ -139,3 +139,95 @@ def normalize_phone_numbers(text: str) -> str:
         lambda match: match.group(1) + ", " + _phone_to_thai(match.group(3)), text
     )
     return _PHONE_NUMBER.sub(lambda match: _phone_to_thai(match.group(0)), text)
+
+
+# --- Extended number formats (IP / ranges / dates / currency / percent) ---
+
+_TH_MONTHS = [
+    "", "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+]
+_CURRENCY_WORDS = {"฿": "บาท", "$": "ดอลลาร์", "€": "ยูโร", "£": "ปอนด์"}
+
+_IP_NUMBER = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
+_DATE_SLASH = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{2,4})(?![\d/])")
+_RANGE = re.compile(r"(?<![\d\-–—~])(\d{1,3}(?:,\d{3})*)\s*(?:[-–—]|~)\s*(\d{1,3}(?:,\d{3})*)(?![\d\-–—~])")
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_CURRENCY = re.compile(r"([฿$€£])\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)")
+
+
+def _ip_to_thai(match: re.Match) -> str:
+    octets = match.groups()
+    if any(int(octet) > 255 for octet in octets):
+        return match.group(0)
+    return " จุด ".join(digits_to_thai(octet) for octet in octets)
+
+
+def _date_to_thai(match: re.Match) -> str:
+    day, month, year = (int(match.group(i)) for i in (1, 2, 3))
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return match.group(0)
+    return f"{integer_to_thai(day)} {_TH_MONTHS[month]} {integer_to_thai(year)}"
+
+
+def _range_to_thai(match: re.Match) -> str:
+    start = match.group(1).replace(",", "")
+    end = match.group(2).replace(",", "")
+    return f"{number_to_thai(start)} ถึง {number_to_thai(end)}"
+
+
+def normalize_number_formats(text: str) -> str:
+    """Read IPs, ranges, slash dates, percents and currency amounts in Thai.
+
+    Must run before the generic number substitution and after phone-number
+    normalization (the range pattern deliberately cannot match inside a
+    phone number).
+    """
+    text = _IP_NUMBER.sub(_ip_to_thai, text)
+    text = _DATE_SLASH.sub(_date_to_thai, text)
+    text = _CURRENCY.sub(
+        lambda m: f"{number_to_thai(m.group(2).replace(',', ''))} {_CURRENCY_WORDS[m.group(1)]}",
+        text,
+    )
+    text = _PERCENT.sub(
+        lambda m: f"{number_to_thai(m.group(1))} เปอร์เซ็นต์", text
+    )
+    text = _RANGE.sub(_range_to_thai, text)
+    return text
+
+
+# --- Cleanup for LLM/Markdown-flavoured text ---
+
+_CODE_FENCE = re.compile(r"```[^\n`]*\n?(.*?)```", re.DOTALL)
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_BARE_URL = re.compile(r"https?://[^\s)\]]+|www\.[^\s)\]]+")
+_HTML_TAG = re.compile(r"<[^>]+>")
+_MD_HEADING = re.compile(r"(?m)^\s{0,3}#{1,6}\s+")
+_MD_BOLD = re.compile(r"(\*\*|__)(.+?)\1", re.DOTALL)
+_MD_ITALIC = re.compile(r"(?<!\w)[*_]([^*_]+?)[*_](?!\w)")
+_EMOJI = re.compile(
+    "[\U0001F000-\U0001FAFF☀-➿⬀-⯿ↀ-ↂ✀-➿✔-〰️⃣]"
+    "|️|‍"
+)
+
+
+def clean_llm_text(text: str) -> str:
+    """Strip Markdown/HTML/URL/emoji decoration so it is not read aloud.
+
+    Link text, image alt text, and code-fence contents are kept; bare URLs
+    and HTML tags are removed; emoji and markdown markers are dropped.
+    """
+    text = _CODE_FENCE.sub(lambda m: "\n" + m.group(1).strip() + "\n", text)
+    text = _MD_IMAGE.sub(r"\1", text)
+    text = _MD_LINK.sub(r"\1", text)
+    text = _BARE_URL.sub(" ", text)
+    text = _HTML_TAG.sub(" ", text)
+    text = _MD_HEADING.sub("", text)
+    text = _MD_BOLD.sub(r"\2", text)
+    text = _MD_ITALIC.sub(r"\1", text)
+    text = text.replace("`", " ")
+    text = _EMOJI.sub("", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()

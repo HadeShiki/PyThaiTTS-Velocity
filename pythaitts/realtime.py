@@ -30,8 +30,8 @@ def crossfade_audio(left: np.ndarray, right: np.ndarray, crossfade_ms: float, sa
         return left
     overlap = max(1, int(sample_rate * crossfade_ms / 1000))
     faded = _native_crossfade(
-        left.astype(np.float32).tolist(),
-        right.astype(np.float32).tolist(),
+        left.astype(np.float32, copy=False),
+        right.astype(np.float32, copy=False),
         overlap,
     )
     if faded is not None:
@@ -152,6 +152,7 @@ def chunk_text(
     preprocess: bool = True,
     g2p_converter: Optional[Callable[[str], str]] = None,
     custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
+    clean_llm: bool = False,
 ) -> List[str]:
     """Split Thai text into chunks suitable for FastThaiG2P synthesis.
 
@@ -163,6 +164,7 @@ def chunk_text(
     :param bool preprocess: Whether to preprocess text (numbers to words, ๆ)
     :param Callable g2p_converter: Optional custom function converting text to phonemes
     :param custom_dict: Optional custom word dictionary for custom Thai pronunciation
+    :param bool clean_llm: Strip Markdown/HTML/URL/emoji during preprocessing
     :return: List of text chunks
     """
     if not text or not str(text).strip():
@@ -171,7 +173,7 @@ def chunk_text(
     if preprocess:
         from pythaitts.preprocess import preprocess_text
 
-        text = preprocess_text(str(text))
+        text = preprocess_text(str(text), clean_llm=clean_llm)
 
     sentences = []
     try:
@@ -201,9 +203,12 @@ def chunk_text(
         sentences = [text]
 
     if g2p_converter is None:
-        from pythaitts.pretrained.fastthaig2p import G2P, ipa_to_kokoro
+        from pythaitts.pretrained.fastthaig2p import ipa_to_kokoro
+        from pythaitts.pretrained.fastthaig2p.g2p import get_shared_g2p
 
-        _g2p = G2P(custom_dict=custom_dict)
+        # Reuse one G2P engine instead of reloading the dictionary per call;
+        # per-call custom_dict is applied through convert()'s locked path.
+        _g2p = get_shared_g2p()
 
         def _to_phonemes(t: str) -> str:
             return ipa_to_kokoro(_g2p.convert(t, custom_dict=custom_dict))
@@ -255,6 +260,65 @@ def chunk_text(
     return chunks
 
 
+def prefetch_ordered(chunks, generate_fn, max_workers: int = 1):
+    """Yield ``generate_fn(chunk)`` results in order with one-chunk lookahead.
+
+    The next chunk is submitted to the worker before the current result is
+    yielded, so synthesis overlaps with the consumer (playback/yield pause)
+    instead of starting only after the previous result is consumed.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    iterator = iter(chunks)
+
+    def _submit_next(executor):
+        try:
+            chunk = next(iterator)
+        except StopIteration:
+            return None
+        return executor.submit(generate_fn, chunk)
+
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    try:
+        pending = _submit_next(executor)
+        while pending is not None:
+            current = pending
+            pending = _submit_next(executor)
+            yield current.result()
+    finally:
+        executor.shutdown(wait=True)
+
+
+async def aiter_sync(sync_iter):
+    """Bridge a synchronous iterator to an async generator via a worker thread."""
+    import asyncio
+
+    iterator = iter(sync_iter)
+    sentinel = object()
+
+    def _next():
+        try:
+            return next(iterator)
+        except StopIteration:
+            return sentinel
+
+    try:
+        while True:
+            item = await asyncio.to_thread(_next)
+            if item is sentinel:
+                break
+            yield item
+    except GeneratorExit:
+        # Cannot await during GeneratorExit handling; close synchronously.
+        close = getattr(iterator, "close", None)
+        if close is not None:
+            try:
+                close()
+            except Exception:
+                pass
+        raise
+
+
 def stream_text_to_chunks(
     text_or_stream: Union[str, Iterable[str]],
     max_phonemes: int = 400,
@@ -262,6 +326,7 @@ def stream_text_to_chunks(
     preprocess: bool = True,
     g2p_converter: Optional[Callable[[str], str]] = None,
     custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
+    clean_llm: bool = False,
 ) -> Iterator[str]:
     """Yield text chunks from either a full string or a streaming iterable of text tokens.
 
@@ -283,6 +348,7 @@ def stream_text_to_chunks(
             preprocess=preprocess,
             g2p_converter=g2p_converter,
             custom_dict=custom_dict,
+            clean_llm=clean_llm,
         ):
             yield c
         return
@@ -310,6 +376,7 @@ def stream_text_to_chunks(
                         preprocess=preprocess,
                         g2p_converter=g2p_converter,
                         custom_dict=custom_dict,
+                        clean_llm=clean_llm,
                     ):
                         yield c
             buffer = parts[-1]
@@ -342,6 +409,7 @@ def stream_text_to_chunks(
                         preprocess=preprocess,
                         g2p_converter=g2p_converter,
                         custom_dict=custom_dict,
+                        clean_llm=clean_llm,
                     ):
                         yield c
             buffer = sents[-1]
@@ -365,6 +433,7 @@ def stream_text_to_chunks(
                         preprocess=preprocess,
                         g2p_converter=g2p_converter,
                         custom_dict=custom_dict,
+                        clean_llm=clean_llm,
                     ):
                         yield c
                 buffer = "".join(words[cutoff:])
@@ -377,6 +446,7 @@ def stream_text_to_chunks(
             preprocess=preprocess,
             g2p_converter=g2p_converter,
             custom_dict=custom_dict,
+            clean_llm=clean_llm,
         ):
             yield c
 

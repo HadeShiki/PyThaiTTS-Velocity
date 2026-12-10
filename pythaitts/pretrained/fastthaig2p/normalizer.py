@@ -39,6 +39,7 @@ from pythaitts.thai_text import (
     digits_to_thai,
     expand_maiyamok,
     integer_to_thai,
+    normalize_number_formats,
     normalize_phone_numbers,
     number_to_thai,
     thai_numerals_to_arabic,
@@ -532,6 +533,9 @@ def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] 
     text = _expand_en_contractions(text)
     text = _expand_english_abbrevs(text, custom_dict=custom_dict)
     text = _expand_units(text)
+    # IPs, slash dates, currency and ranges must run before symbol expansion
+    # (which would rewrite "/" in dates) and before number patterns.
+    text = normalize_number_formats(text)
     text = _expand_symbols(text)
     text = _TIME_PATTERN.sub(_time_to_thai, text)
     text = normalize_phone_numbers(text)

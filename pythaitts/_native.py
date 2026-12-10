@@ -11,7 +11,9 @@ Python path.
 from __future__ import annotations
 
 import os
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Union
+
+import numpy as np
 
 _FALSY = {"0", "false", "off", "no"}
 
@@ -31,17 +33,30 @@ def available() -> bool:
     return native_enabled() and _core is not None
 
 
-def float32_to_pcm16(samples: Sequence[float]) -> Optional[List[int]]:
-    """Convert float samples to 16-bit PCM; ``None`` when native code is off."""
+def float32_to_pcm16(samples: Union[Sequence[float], "np.ndarray"]) -> Optional[List[int]]:
+    """Convert float samples to 16-bit PCM; ``None`` when native code is off.
+
+    Accepts a numpy array directly (zero Python-float conversion); pybind11
+    copies the float buffer in C++.
+    """
     if not available():
         return None
-    return _core.float32_to_pcm16(samples)
+    if isinstance(samples, np.ndarray):
+        buf = np.ascontiguousarray(samples, dtype=np.float32).reshape(-1)
+        return _core.float32_to_pcm16(buf)
+    return _core.float32_to_pcm16(list(samples))
 
 
 def crossfade(
-    left: Sequence[float], right: Sequence[float], crossfade_samples: int
+    left: Union[Sequence[float], "np.ndarray"],
+    right: Union[Sequence[float], "np.ndarray"],
+    crossfade_samples: int,
 ) -> Optional[List[float]]:
     """Blend two sample buffers; ``None`` when native code is off."""
     if not available():
         return None
+    if isinstance(left, np.ndarray):
+        left = np.ascontiguousarray(left, dtype=np.float32).reshape(-1)
+    if isinstance(right, np.ndarray):
+        right = np.ascontiguousarray(right, dtype=np.float32).reshape(-1)
     return _core.crossfade(left, right, crossfade_samples)

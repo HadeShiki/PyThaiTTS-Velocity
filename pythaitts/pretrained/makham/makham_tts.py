@@ -11,6 +11,8 @@ import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
+from pythaitts._onnx import build_session_options, resolve_providers
+from pythaitts.audio import float32_to_pcm16_array
 from pythaitts.pretrained.fastthaig2p.g2p import G2P
 from pythaitts.pretrained.fastthaig2p.kokoro import ipa_to_kokoro
 from pythaitts.pretrained.fastthaig2p.tts import _trim_boundary_tokens, _load_voicepack
@@ -34,6 +36,9 @@ class MakHamTTS:
         config_path: Optional[Union[str, Path]] = None,
         speed: float = 1.0,
         intra_op_threads: int = 0,
+        inter_op_threads: int = 0,
+        providers: Optional[list] = None,
+        graph_optimization_level: Optional[Union[str, int]] = None,
         custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
         speaker_idx: str = "newvoice_female",
         **kwargs,
@@ -53,11 +58,14 @@ class MakHamTTS:
         if not model_path.exists():
             raise FileNotFoundError(f"Not found: {model_path}")
 
-        options = ort.SessionOptions()
-        if intra_op_threads:
-            options.intra_op_num_threads = intra_op_threads
+        options = build_session_options(
+            ort,
+            intra_op_threads=intra_op_threads,
+            inter_op_threads=inter_op_threads,
+            graph_optimization_level=graph_optimization_level,
+        )
         self._session = ort.InferenceSession(
-            str(model_path), options, providers=["CPUExecutionProvider"]
+            str(model_path), options, providers=resolve_providers(providers)
         )
 
         with open(config_path, encoding="utf-8") as f:
@@ -161,7 +169,7 @@ class MakHamTTS:
         """Convert Thai text to WAV file."""
         output_path = Path(output_path)
         audio = self.generate(text, speaker_idx=speaker_idx, custom_dict=custom_dict, speed=speed)
-        audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+        audio_int16 = float32_to_pcm16_array(audio)
         with wave.open(str(output_path), "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
@@ -219,6 +227,8 @@ class MakHamTTS:
         max_phonemes: int = 400,
         custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
         speed: Optional[float] = None,
+        crossfade_ms: float = 10.0,
+        clean_llm: bool = False,
         **kwargs,
     ):
         """Stream Thai speech generation chunk by chunk in real-time."""
@@ -229,7 +239,7 @@ class MakHamTTS:
         if "speed" in kwargs:
             effective_speed = kwargs.pop("speed")
 
-        from pythaitts.realtime import _AudioPlayer, stream_text_to_chunks
+        from pythaitts.realtime import _AudioPlayer, prefetch_ordered, stream_text_to_chunks
 
         player = _AudioPlayer(sample_rate=self.sample_rate) if play else None
 
@@ -239,11 +249,34 @@ class MakHamTTS:
                 max_phonemes=max_phonemes,
                 preprocess=preprocess,
                 g2p_converter=lambda t: self._text_to_phonemes(t, custom_dict=custom_dict),
+                clean_llm=clean_llm,
             )
-            for chunk in chunks:
-                audio = self.generate(chunk, speaker_idx=speaker_idx, custom_dict=custom_dict, speed=effective_speed)
+            previous = None
+            for audio in prefetch_ordered(
+                chunks,
+                lambda chunk: self.generate(
+                    chunk,
+                    speaker_idx=speaker_idx,
+                    custom_dict=custom_dict,
+                    speed=effective_speed,
+                ),
+            ):
                 if len(audio) == 0:
                     continue
+                if previous is not None and crossfade_ms > 0:
+                    from pythaitts.realtime import crossfade_tail
+
+                    audio = crossfade_tail(
+                        previous, audio, crossfade_ms, self.sample_rate
+                    )
+                overlap = (
+                    max(1, int(self.sample_rate * crossfade_ms / 1000))
+                    if crossfade_ms > 0
+                    else 0
+                )
+                previous = (
+                    audio[-overlap:] if overlap and audio.size >= overlap else audio
+                )
 
                 if player is not None:
                     player.play(audio)
@@ -251,13 +284,13 @@ class MakHamTTS:
                 if return_type == "waveform":
                     yield audio
                 elif return_type in ("bytes", "raw"):
-                    yield (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
+                    yield float32_to_pcm16_array(audio).tobytes()
                 elif return_type == "file":
                     import tempfile
 
                     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
                         temp_name = fp.name
-                    audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+                    audio_int16 = float32_to_pcm16_array(audio)
                     with wave.open(temp_name, "wb") as wf:
                         wf.setnchannels(1)
                         wf.setsampwidth(2)

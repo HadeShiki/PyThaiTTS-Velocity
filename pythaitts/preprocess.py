@@ -16,8 +16,10 @@ from pythaitts.thai_text import (  # noqa: F401  (re-exported public names)
     THAI_DIGITS,
     THAI_ONES,
     THAI_TENS,
+    clean_llm_text,
     collapse_elongation,
     expand_maiyamok,
+    normalize_number_formats,
     normalize_phone_numbers,
     number_to_thai,
     thai_numerals_to_arabic,
@@ -31,6 +33,9 @@ __all__ = [
     "expand_maiyamok",
     "preprocess_text",
     "load_custom_dict",
+    "save_custom_dict",
+    "update_lexicon",
+    "clean_llm_text",
 ]
 
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
@@ -119,6 +124,32 @@ def load_custom_dict(
     raise TypeError(f"Unsupported custom_dict type: {type(custom_dict).__name__}")
 
 
+def save_custom_dict(
+    custom_dict: Union[Dict[str, str], str, Path, Iterable[Any]], path: Union[str, Path]
+) -> Path:
+    """Persist a custom dictionary as a JSON lexicon file (UTF-8)."""
+    data = load_custom_dict(custom_dict)
+    target = Path(path)
+    if target.parent and str(target.parent) not in ("", "."):
+        target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return target
+
+
+def update_lexicon(
+    path: Union[str, Path], word: str, pronunciation: str
+) -> Dict[str, str]:
+    """Add/replace one entry in a JSON lexicon file and return the lexicon."""
+    target = Path(path)
+    data = load_custom_dict(target) if target.exists() else {}
+    data[str(word).strip()] = str(pronunciation).strip()
+    save_custom_dict(data, target)
+    return data
+
+
 def num_to_thai(num_str: str) -> str:
     """
     Convert number string to Thai text.
@@ -164,6 +195,7 @@ def preprocess_text(
     expand_numbers: bool = True,
     expand_maiyamok_char: bool = True,
     custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
+    clean_llm: bool = False,
 ) -> str:
     """
     Preprocess Thai text for TTS by converting numbers to text, expanding ๆ,
@@ -173,6 +205,7 @@ def preprocess_text(
     :param bool expand_numbers: Whether to convert numbers to Thai text (default: True)
     :param bool expand_maiyamok_char: Whether to expand ๆ character (default: True)
     :param custom_dict: Optional custom word dictionary for custom Thai pronunciation in words
+    :param bool clean_llm: Strip Markdown/HTML/URL/emoji decoration first
     :return: Preprocessed text
     :rtype: str
 
@@ -186,6 +219,8 @@ def preprocess_text(
         >>> preprocess_text("ไปเพชรบุรี", custom_dict={"เพชรบุรี": "เพ็ดชะบุรี"})
         'ไปเพ็ดชะบุรี'
     """
+    if clean_llm:
+        text = clean_llm_text(text)
     result = collapse_elongation(text)
     result = _apply_custom_dict(result, custom_dict)
 
@@ -195,6 +230,7 @@ def preprocess_text(
     if expand_numbers:
         result = thai_numerals_to_arabic(result)
         result = normalize_phone_numbers(result)
+        result = normalize_number_formats(result)
         result = _NUMBER.sub(lambda match: num_to_thai(match.group()), result)
 
     return result

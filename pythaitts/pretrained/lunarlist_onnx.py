@@ -172,11 +172,20 @@ class LunarlistONNX:
     sample_rate = 22050
     SUPPORTED_VOICES = []
 
-    def __init__(self) -> None:
-        self.encoder = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2encoder-th.onnx"))
-        self.decoder = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2decoder-th.onnx"))
-        self.postnet = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2postnet-th.onnx"))
-        self.hifi = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="vocoder.onnx"))
+    def __init__(self, providers=None, intra_op_threads: int = 0, inter_op_threads: int = 0, graph_optimization_level=None) -> None:
+        from pythaitts._onnx import build_session_options, resolve_providers
+
+        options = build_session_options(
+            ort,
+            intra_op_threads=intra_op_threads,
+            inter_op_threads=inter_op_threads,
+            graph_optimization_level=graph_optimization_level,
+        )
+        resolved = resolve_providers(providers)
+        self.encoder = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2encoder-th.onnx"), options, providers=resolved)
+        self.decoder = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2decoder-th.onnx"), options, providers=resolved)
+        self.postnet = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2postnet-th.onnx"), options, providers=resolved)
+        self.hifi = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="vocoder.onnx"), options, providers=resolved)
     def tts(self, text: str):
         mel = inference(text, self.encoder, self.decoder, self.postnet)
         return self.hifi.run(None, {"spec": mel[0]})

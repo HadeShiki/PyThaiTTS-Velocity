@@ -19,7 +19,7 @@ limitations under the License.
 from __future__ import annotations
 
 from .en_g2p import EnglishG2P, en_g2p, en_ipa_to_thai_ipa, en_to_ipa
-from .g2p import G2P
+from .g2p import G2P, get_shared_g2p
 from .kokoro import ipa_to_kokoro
 from .normalizer import normalize
 from .tokenizer import Tokenizer
@@ -27,6 +27,7 @@ from pythaitts.preprocess import load_custom_dict
 
 __all__ = [
     "G2P",
+    "get_shared_g2p",
     "EnglishG2P",
     "en_g2p",
     "en_to_ipa",

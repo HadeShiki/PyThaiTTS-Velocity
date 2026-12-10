@@ -17,6 +17,7 @@ limitations under the License.
 """
 from __future__ import annotations
 
+import threading
 from typing import Iterable, Optional, Union
 from pathlib import Path
 
@@ -26,23 +27,64 @@ from ._data import data_path
 
 DEFAULT_DICT_PATH = data_path("dict.txt")
 
+# Reading the 62k-word dictionary from disk on every G2P() construction is
+# wasteful; cache the parsed word set per path (instances copy it).
+_BASE_DICT_CACHE: dict = {}
+
+
+def _load_base_dict(dict_path: Path) -> frozenset:
+    key = str(dict_path.resolve())
+    cached = _BASE_DICT_CACHE.get(key)
+    if cached is None:
+        words = set(dict_path.read_text(encoding="utf-8").splitlines())
+        words.discard("")
+        cached = frozenset(words)
+        _BASE_DICT_CACHE[key] = cached
+    return cached
+
 
 class Tokenizer:
+    # Rebuilding a pythainlp newmm engine (trie) on every add/remove of
+    # custom words is expensive. Engines are cached by the frozenset of
+    # custom words, so toggling temporary words (G2P.convert with a
+    # per-call custom_dict) reuses the previously built engine.
+    _ENGINE_CACHE_LIMIT = 8
+
     def __init__(
         self,
         dict_path: Path | str = DEFAULT_DICT_PATH,
         custom_dict: Optional[Union[Iterable[str], dict, str, Path]] = None,
     ):
         dict_path = Path(dict_path)
-        words = set(dict_path.read_text(encoding="utf-8").splitlines())
-        words.discard("")
-        self._base_dict = words
+        self._base_dict = set(_load_base_dict(dict_path))
         self._custom_words: set[str] = set()
         self._dict = set(self._base_dict)
+        self._engine_cache: dict = {}
+        self._engine = None
+        self._engine_key = None
+        self._engine_lock = threading.Lock()
         if custom_dict:
             self.add_words(custom_dict)
-        else:
-            self._engine = _PyThaiTokenizer(custom_dict=self._dict, engine="newmm")
+        self._ensure_engine()
+
+    def _ensure_engine(self):
+        key = frozenset(self._custom_words)
+        if self._engine is not None and self._engine_key == key:
+            return self._engine
+        with self._engine_lock:
+            if self._engine is not None and self._engine_key == key:
+                return self._engine
+            engine = self._engine_cache.get(key)
+            if engine is None:
+                engine = _PyThaiTokenizer(
+                    custom_dict=self._base_dict | set(key), engine="newmm"
+                )
+                if len(self._engine_cache) >= self._ENGINE_CACHE_LIMIT:
+                    self._engine_cache.pop(next(iter(self._engine_cache)))
+                self._engine_cache[key] = engine
+            self._engine = engine
+            self._engine_key = key
+            return engine
 
     @property
     def vocab(self) -> set[str]:
@@ -74,7 +116,7 @@ class Tokenizer:
             if w_str:
                 self._custom_words.add(w_str)
         self._dict = self._base_dict | self._custom_words
-        self._engine = _PyThaiTokenizer(custom_dict=self._dict, engine="newmm")
+        # Engine rebuild deferred to tokenize()/_ensure_engine (cached).
 
     def remove_words(self, words: Union[Iterable[str], dict, str]) -> None:
         """Remove custom words from the tokenizer vocabulary."""
@@ -87,7 +129,7 @@ class Tokenizer:
             w_str = str(w).strip()
             self._custom_words.discard(w_str)
         self._dict = self._base_dict | self._custom_words
-        self._engine = _PyThaiTokenizer(custom_dict=self._dict, engine="newmm")
+        # Engine rebuild deferred to tokenize()/_ensure_engine (cached).
 
     def tokenize(self, text: str) -> list[str]:
-        return self._engine.word_tokenize(text)
+        return self._ensure_engine().word_tokenize(text)
