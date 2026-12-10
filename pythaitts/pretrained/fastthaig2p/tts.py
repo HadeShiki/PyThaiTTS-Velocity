@@ -41,7 +41,6 @@ import numpy as np
 
 from .g2p import G2P
 from .kokoro import ipa_to_kokoro
-from .voice_style import apply_voice_style, normalize_voice_style
 
 try:
     from pythaitts._core import float32_to_pcm16
@@ -263,10 +262,8 @@ class TTS:
         self,
         text: str,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
-        voice_style: str = "natural",
     ) -> "np.ndarray":
         """Convert Thai text to float32 audio array (24 kHz mono)."""
-        voice_style = normalize_voice_style(voice_style)
         phonemes = self._text_to_phonemes(text, custom_dict=custom_dict)
         if not phonemes:
             return np.array([], dtype=np.float32)
@@ -289,8 +286,7 @@ class TTS:
                     "speed": np.full(1, self.speed, dtype=np.float32),
                 },
             )
-            audio = _trim_boundary_tokens(audio, durations)
-            return apply_voice_style(audio, voice_style, self.sample_rate)
+            return _trim_boundary_tokens(audio, durations)
 
         import torch
 
@@ -304,25 +300,19 @@ class TTS:
             audio, durations = self._model.forward_with_tokens(
                 input_ids, ref_t, speed=self.speed
             )
-        audio = _trim_boundary_tokens(
+        return _trim_boundary_tokens(
             audio.cpu().numpy(), durations.cpu().numpy()
         )
-        return apply_voice_style(audio, voice_style, self.sample_rate)
 
     def synthesize(
         self,
         text: str,
         output_path: str | Path,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
-        voice_style: str = "natural",
     ) -> Path:
         """Convert Thai text to WAV file."""
         output_path = Path(output_path)
-        audio = self.generate(
-            text,
-            custom_dict=custom_dict,
-            voice_style=voice_style,
-        )
+        audio = self.generate(text, custom_dict=custom_dict)
         audio_int16 = _float32_to_pcm16(audio)
         with wave.open(str(output_path), "wb") as wf:
             wf.setnchannels(1)
@@ -360,20 +350,11 @@ class TTS:
 
         if "speed" in kwargs:
             self.speed = kwargs["speed"]
-        voice_style = normalize_voice_style(kwargs.get("voice_style", "natural"))
 
         if return_type == "waveform":
             if custom_dict is not None:
-                if voice_style == "natural":
-                    return self.generate(text, custom_dict=custom_dict)
-                return self.generate(
-                    text,
-                    custom_dict=custom_dict,
-                    voice_style=voice_style,
-                )
-            if voice_style == "natural":
-                return self.generate(text)
-            return self.generate(text, voice_style=voice_style)
+                return self.generate(text, custom_dict=custom_dict)
+            return self.generate(text)
         else:
             import tempfile
 
@@ -382,19 +363,9 @@ class TTS:
                     filename = fp.name
 
             if custom_dict is not None:
-                if voice_style == "natural":
-                    self.synthesize(text, filename, custom_dict=custom_dict)
-                    return str(filename)
-                self.synthesize(
-                    text,
-                    filename,
-                    custom_dict=custom_dict,
-                    voice_style=voice_style,
-                )
-            elif voice_style == "natural":
-                self.synthesize(text, filename)
+                self.synthesize(text, filename, custom_dict=custom_dict)
             else:
-                self.synthesize(text, filename, voice_style=voice_style)
+                self.synthesize(text, filename)
             return str(filename)
 
     def stream(
@@ -429,8 +400,6 @@ class TTS:
             raise ValueError(
                 f"Unsupported voice '{speaker_idx}'. Supported voices are: {', '.join(self.SUPPORTED_VOICES)}"
             )
-        voice_style = normalize_voice_style(kwargs.get("voice_style", "natural"))
-
         orig_speed = self.speed
         if "speed" in kwargs:
             self.speed = kwargs["speed"]
@@ -455,7 +424,6 @@ class TTS:
                         self.generate,
                         chunk,
                         custom_dict=custom_dict,
-                        voice_style=voice_style,
                     )
                     if pending is not None:
                         audio = pending.result()
