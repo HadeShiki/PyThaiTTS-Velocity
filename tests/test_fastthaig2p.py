@@ -26,6 +26,16 @@ class TestFastThaiG2PComponents(unittest.TestCase):
     def test_normalizer_mai_yamok(self):
         self.assertEqual(normalize("เด็กๆ"), "เด็กเด็ก")
 
+    def test_normalizer_elongated_thai_vowels(self):
+        self.assertEqual(normalize("อ๊าาาาาาา"), "อ๊า")
+
+    def test_normalizer_elongated_thai_consonants(self):
+        self.assertEqual(normalize("ยยยยยยยย"), "ยยย")
+
+    def test_normalizer_mixed_laughter(self):
+        normalized = normalize("บับบุ๊บบับบุ๊ย ยยยยยยยย บุ๊บ")
+        self.assertEqual(normalized, "บับบุ๊บบับบุ๊ย ยยย บุ๊บ")
+
     def test_normalizer_abbreviation(self):
         self.assertIn("มกราคม", normalize("ม.ค."))
         self.assertIn("ด็อกเตอร์", normalize("ดร."))
