@@ -67,8 +67,30 @@ tts = TTS(pretrained="khanomtan")
 file = tts.tts("ภาษาไทย", speaker_idx="Linda", filename="output.wav")
 ```
 
-### Real-time / Streaming TTS (FastThaiG2P)
+### Subtle Voice Styles (FastThaiG2P)
 
+FastThaiG2P includes optional, restrained tone presets. The default `natural`
+does not process the audio; the other styles make small pitch or tone-color
+adjustments and keep the original voice as the base:
+
+```sh
+pip install "PyThaiTTS-Velocity[voice-style]"
+```
+
+```python
+from pythaitts import TTS
+
+tts = TTS(pretrained="fastthaig2p")
+audio = tts.tts("สวัสดีครับ", return_type="waveform", voice_style="warm")
+```
+
+Available presets are `natural`, `low`, `high`, `warm`, `bright`, and `soft`.
+Thai aliases include `ต่ำ`, `สูง`, `แหลม`, `อุ่น`, `ใส`, and `นุ่ม`. Styles
+also work with `tts.stream(..., voice_style="soft")`. These are post-processing
+effects rather than model-trained voice controls, so listen to the result
+before choosing a preset.
+
+### Real-time / Streaming TTS (FastThaiG2P)
 PyThaiTTS supports low-latency, real-time streaming speech synthesis with FastThaiG2P, making it ideal for conversational voice agents and LLM streaming:
 
 #### 1. Streaming Audio from Text
