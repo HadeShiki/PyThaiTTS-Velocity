@@ -25,9 +25,28 @@ from pythaitts._native import normalize_text as _native_normalize_text
 # Thai number words
 THAI_ONES = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
 THAI_TENS = ["", "สิบ", "ยี่สิบ", "สามสิบ", "สี่สิบ", "ห้าสิบ", "หกสิบ", "เจ็ดสิบ", "แปดสิบ", "เก้าสิบ"]
+_PHONE_PATTERN = re.compile(
+    r"(?<![\d.])(?:0\d{1,3}[-.]\d{3,4}[-.]\d{3,4}|0\d{8,9})(?![\d.])"
+)
+_PHONE_DIGITS = ("ศูนย์",) + tuple(THAI_ONES[1:])
 
 _IPA_TONES = set("˧˨˩˥˩˦˥˩˩˦↓↑→↘↗")
 _IPA_CHARS = set("ʔʰ̚ŋɕɔɛɯɤː̯")
+
+
+def _phone_number_to_thai(match):
+    phone = match.group(0)
+    if phone.isdigit():
+        if len(phone) == 10:
+            parts = (phone[:3], phone[3:6], phone[6:])
+        else:
+            parts = (phone[:2], phone[2:5], phone[5:])
+    else:
+        parts = re.split(r"[-.]", phone)
+    return " ".join(
+        "".join(_PHONE_DIGITS[int(digit)] for digit in part)
+        for part in parts
+    )
 
 
 def _is_ipa(pron: str) -> bool:
@@ -373,6 +392,8 @@ def preprocess_text(
     
     # Convert numbers to Thai text
     if expand_numbers:
+        result = _PHONE_PATTERN.sub(_phone_number_to_thai, result)
+
         # Find all numbers in the text and replace them
         def replace_number(match):
             return num_to_thai(match.group())
