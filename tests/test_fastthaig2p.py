@@ -4,6 +4,7 @@ Unit tests for FastThaiG2P TTS integration
 """
 import os
 import unittest
+import os
 from unittest.mock import Mock, patch
 import numpy as np
 
@@ -35,6 +36,34 @@ class TestFastThaiG2PComponents(unittest.TestCase):
     def test_normalizer_mixed_laughter(self):
         normalized = normalize("บับบุ๊บบับบุ๊ย ยยยยยยยย บุ๊บ")
         self.assertEqual(normalized, "บับบุ๊บบับบุ๊ย ยยย บุ๊บ")
+
+    def test_native_mode_fallback_parity(self):
+        text = "อ๊าาาาาาา"
+        python_result = normalize(text)
+        old = os.environ.get("PYTHAITTS_NATIVE")
+        os.environ["PYTHAITTS_NATIVE"] = "0"
+        try:
+            python_only = normalize(text)
+        finally:
+            if old is None:
+                os.environ.pop("PYTHAITTS_NATIVE", None)
+            else:
+                os.environ["PYTHAITTS_NATIVE"] = old
+        self.assertEqual(python_only, python_result)
+
+    def test_native_mode_kokoro_parity(self):
+        ipa = "/sa˨˩.wat̚˨˩.diː˧/"
+        from pythaitts.pretrained.fastthaig2p.kokoro import ipa_to_kokoro
+        old = os.environ.get("PYTHAITTS_NATIVE")
+        os.environ["PYTHAITTS_NATIVE"] = "0"
+        try:
+            python_result = ipa_to_kokoro(ipa)
+        finally:
+            if old is None:
+                os.environ.pop("PYTHAITTS_NATIVE", None)
+            else:
+                os.environ["PYTHAITTS_NATIVE"] = old
+        self.assertEqual(python_result, "sa↓.wat↓.diː→")
 
     def test_normalizer_abbreviation(self):
         self.assertIn("มกราคม", normalize("ม.ค."))
