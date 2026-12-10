@@ -13,11 +13,21 @@ from pythaitts.realtime import (
     stream_text_to_chunks,
     FastThaiG2PVoice,
     _AudioPlayer,
+    crossfade_tail,
 )
 
 
 class TestRealtimeChunking(unittest.TestCase):
     """Test text chunking and streaming utilities for realtime synthesis."""
+
+    def test_crossfade_tail_preserves_chunk_length(self):
+        previous = np.ones(100, dtype=np.float32)
+        current = np.zeros(100, dtype=np.float32)
+
+        result = crossfade_tail(previous, current, 10.0, 24000)
+
+        self.assertEqual(result.shape, current.shape)
+        self.assertGreaterEqual(float(result[0]), 0.0)
 
     def test_chunk_text_empty(self):
         self.assertEqual(chunk_text(""), [])
