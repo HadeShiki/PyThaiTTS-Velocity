@@ -185,6 +185,30 @@ class TestFastThaiG2PIntegration(unittest.TestCase):
 class TestFastThaiG2PDirect(unittest.TestCase):
     """Direct unit tests for FastThaiG2P class in fastthaig2p/tts.py"""
 
+    def test_generate_converts_text_once(self):
+        model = object.__new__(FastThaiG2P)
+        model._onnx = True
+        model._voice = [np.zeros((1, 256), dtype=np.float32)]
+        model._vocab = {"a": 1}
+        model.speed = 1.0
+        model.MAX_PHONEMES = 510
+        model._phoneme_cache = {}
+        model._phoneme_cache_limit = 512
+        model._phoneme_cache_lock = __import__("threading").Lock()
+        model._session = Mock()
+        model._session.run.return_value = (
+            np.zeros(240, dtype=np.float32),
+            np.zeros(1, dtype=np.float32),
+        )
+        model._text_to_phonemes = Mock(return_value="a")
+
+        model.generate("สวัสดี")
+
+        model._text_to_phonemes.assert_called_once_with(
+            "สวัสดี",
+            custom_dict=None,
+        )
+
     @patch('onnxruntime.InferenceSession')
     @patch('pythaitts.pretrained.fastthaig2p.tts._default_asset')
     def test_direct_tts_call_waveform(self, mock_default_asset, mock_session_cls):
