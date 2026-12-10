@@ -2,6 +2,9 @@
 #include <pybind11/stl.h>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <cstdint>
+#include <cstddef>
 
 namespace py = pybind11;
 
@@ -133,7 +136,43 @@ std::string expand_maiyamok(const std::string& text) {
     return out;
 }
 
+std::vector<int16_t> float32_to_pcm16(const std::vector<float>& samples) {
+    std::vector<int16_t> pcm;
+    pcm.reserve(samples.size());
+    for (float sample : samples) {
+        if (sample > 1.0f) sample = 1.0f;
+        if (sample < -1.0f) sample = -1.0f;
+        pcm.push_back(static_cast<int16_t>(sample * 32767.0f));
+    }
+    return pcm;
+}
+
+std::vector<float> crossfade(const std::vector<float>& left, const std::vector<float>& right, size_t crossfade_samples) {
+    if (left.empty()) return right;
+    if (right.empty()) return left;
+    if (crossfade_samples == 0) {
+        std::vector<float> joined;
+        joined.reserve(left.size() + right.size());
+        joined.insert(joined.end(), left.begin(), left.end());
+        joined.insert(joined.end(), right.begin(), right.end());
+        return joined;
+    }
+
+    size_t overlap = std::min({crossfade_samples, left.size(), right.size()});
+    std::vector<float> joined;
+    joined.reserve(left.size() + right.size() - overlap);
+    joined.insert(joined.end(), left.begin(), left.end() - static_cast<ptrdiff_t>(overlap));
+    for (size_t i = 0; i < overlap; ++i) {
+        float amount = static_cast<float>(i) / static_cast<float>(overlap);
+        joined.push_back(left[left.size() - overlap + i] * (1.0f - amount) + right[i] * amount);
+    }
+    joined.insert(joined.end(), right.begin() + static_cast<ptrdiff_t>(overlap), right.end());
+    return joined;
+}
+
 PYBIND11_MODULE(_core, m) {
     m.def("num_to_thai", &num_to_thai);
     m.def("expand_maiyamok", &expand_maiyamok);
+    m.def("float32_to_pcm16", &float32_to_pcm16);
+    m.def("crossfade", &crossfade);
 }
