@@ -1,9 +1,11 @@
 .. currentmodule:: pythaitts
 
-PyThaiTTS
-=========
+PyThaiTTS-Velocity
+==================
 
-Open Source Thai Text-to-speech library in Python
+**High-quality Thai TTS built for speed.**
+
+Open-source Thai text-to-speech library in Python.
 
 .. autoclass:: TTS
    :members:

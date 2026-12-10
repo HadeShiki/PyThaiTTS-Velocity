@@ -1,5 +1,8 @@
-# PyThaiTTS
-Open Source Thai Text-to-speech library in Python
+# PyThaiTTS-Velocity
+
+**High-quality Thai TTS built for speed.**
+
+Open-source Thai text-to-speech library in Python
 
 [Google Colab](https://colab.research.google.com/github/PyThaiNLP/PyThaiTTS/blob/main/notebook/use_fastthaig2p.ipynb) | [Docs](https://pythainlp.github.io/PyThaiTTS/) | [Notebooks](https://github.com/PyThaiNLP/PyThaiTTS/tree/main/notebook)
 <a href="https://pepy.tech/project/pythaitts"><img alt="Download" src="https://pepy.tech/badge/pythaitts/month"/></a>
