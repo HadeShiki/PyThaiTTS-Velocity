@@ -31,13 +31,32 @@ from __future__ import annotations
 import json
 import os
 import wave
+from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional, Union, Iterable, Iterator
+import threading
 
 import numpy as np
 
 from .g2p import G2P
 from .kokoro import ipa_to_kokoro
+
+try:
+    from pythaitts._core import float32_to_pcm16
+except ImportError:
+    float32_to_pcm16 = None
+
+
+def _float32_to_pcm16(audio: np.ndarray) -> np.ndarray:
+    if float32_to_pcm16 is not None:
+        return np.asarray(
+            float32_to_pcm16(
+                np.clip(audio, -1.0, 1.0).astype(np.float32).tolist()
+            ),
+            dtype=np.int16,
+        )
+    return (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
 
 
 # Default model release — downloaded on first TTS() with no arguments.
@@ -180,6 +199,32 @@ class TTS:
         self._g2p = G2P(custom_dict=custom_dict)
         self.sample_rate = 24000
         self.speed = speed
+        self._phoneme_cache = OrderedDict()
+        self._phoneme_cache_limit = 512
+        self._phoneme_cache_lock = threading.Lock()
+        if self._onnx:
+            self.warmup()
+
+    def warmup(self) -> None:
+        if not getattr(self, "_onnx", False):
+            return
+        try:
+            ids = [self._vocab[next(iter(self._vocab))]]
+            input_ids = np.array([[0, *ids, 0]], dtype=np.int64)
+            ref = np.zeros_like(
+                np.asarray(self._voice[0], dtype=np.float32),
+                dtype=np.float32,
+            )
+            self._session.run(
+                None,
+                {
+                    "input_ids": input_ids,
+                    "ref_s": ref,
+                    "speed": np.full(1, self.speed, dtype=np.float32),
+                },
+            )
+        except Exception:
+            pass
 
     def add_custom_dict(
         self, custom_dict: Union[dict[str, str], str, Path, Iterable]
@@ -198,7 +243,20 @@ class TTS:
         text: str,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
     ) -> str:
-        return ipa_to_kokoro(self._g2p.convert(text, custom_dict=custom_dict))
+        cache_key = (text, repr(custom_dict))
+        with self._phoneme_cache_lock:
+            cached = self._phoneme_cache.get(cache_key)
+            if cached is not None:
+                self._phoneme_cache.move_to_end(cache_key)
+                return cached
+        phonemes = ipa_to_kokoro(
+            self._g2p.convert(text, custom_dict=custom_dict)
+        )
+        with self._phoneme_cache_lock:
+            self._phoneme_cache[cache_key] = phonemes
+            while len(self._phoneme_cache) > self._phoneme_cache_limit:
+                self._phoneme_cache.popitem(last=False)
+        return phonemes
 
     def generate(
         self,
@@ -207,7 +265,6 @@ class TTS:
     ) -> "np.ndarray":
         """Convert Thai text to float32 audio array (24 kHz mono)."""
         phonemes = self._text_to_phonemes(text, custom_dict=custom_dict)
-        phonemes = self._text_to_phonemes(text)
         if not phonemes:
             return np.array([], dtype=np.float32)
         if len(phonemes) > self.MAX_PHONEMES:
@@ -256,7 +313,7 @@ class TTS:
         """Convert Thai text to WAV file."""
         output_path = Path(output_path)
         audio = self.generate(text, custom_dict=custom_dict)
-        audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+        audio_int16 = _float32_to_pcm16(audio)
         with wave.open(str(output_path), "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
@@ -320,6 +377,7 @@ class TTS:
         preprocess: bool = True,
         max_phonemes: int = 400,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
+        crossfade_ms: float = 10.0,
         **kwargs,
     ):
         """Stream Thai speech generation chunk by chunk in real-time.
@@ -331,6 +389,7 @@ class TTS:
         :param bool preprocess: Whether to preprocess text (numbers to words, ๆ)
         :param int max_phonemes: Maximum phonemes per synthesized chunk (default: 400)
         :param custom_dict: Optional custom word dictionary for custom Thai pronunciation in words
+        :param float crossfade_ms: Crossfade duration between streamed audio chunks
         :param kwargs: Additional parameters (e.g., speed)
         :yield: Audio chunk (np.ndarray float32 waveform, int16 bytes, or wav file path)
         """
@@ -357,33 +416,57 @@ class TTS:
                 preprocess=preprocess,
                 g2p_converter=lambda t: self._text_to_phonemes(t, custom_dict=custom_dict),
             )
-            for chunk in chunks:
-                audio = self.generate(chunk, custom_dict=custom_dict)
-                if len(audio) == 0:
-                    continue
-
-                if player is not None:
-                    player.play(audio)
-
-                if return_type == "waveform":
-                    yield audio
-                elif return_type in ("bytes", "raw"):
-                    yield (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
-                elif return_type == "file":
-                    import tempfile
-                    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
-                        temp_name = fp.name
-                    audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
-                    with wave.open(temp_name, "wb") as wf:
-                        wf.setnchannels(1)
-                        wf.setsampwidth(2)
-                        wf.setframerate(self.sample_rate)
-                        wf.writeframes(audio_int16.tobytes())
-                    yield temp_name
-                else:
-                    raise ValueError(
-                        f"Unsupported return_type '{return_type}'. Choose 'waveform', 'bytes', or 'file'."
+            executor = ThreadPoolExecutor(max_workers=1)
+            previous = None
+            try:
+                pending = None
+                for chunk in chunks:
+                    pending = executor.submit(
+                        self.generate,
+                        chunk,
+                        custom_dict=custom_dict,
                     )
+                    if pending is not None:
+                        audio = pending.result()
+                        if len(audio) == 0:
+                            continue
+                        if previous is not None and crossfade_ms > 0:
+                            from pythaitts.realtime import crossfade_tail
+                            audio = crossfade_tail(
+                                previous,
+                                audio,
+                                crossfade_ms,
+                                self.sample_rate,
+                            )
+                        overlap = max(
+                            1,
+                            int(self.sample_rate * crossfade_ms / 1000),
+                        ) if crossfade_ms > 0 else 0
+                        previous = audio[-overlap:] if overlap and audio.size >= overlap else audio
+                        if player is not None:
+                            player.play(audio)
+
+                        if return_type == "waveform":
+                            yield audio
+                        elif return_type in ("bytes", "raw"):
+                            yield _float32_to_pcm16(audio).tobytes()
+                        elif return_type == "file":
+                            import tempfile
+                            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
+                                temp_name = fp.name
+                            audio_int16 = _float32_to_pcm16(audio)
+                            with wave.open(temp_name, "wb") as wf:
+                                wf.setnchannels(1)
+                                wf.setsampwidth(2)
+                                wf.setframerate(self.sample_rate)
+                                wf.writeframes(audio_int16.tobytes())
+                            yield temp_name
+                        else:
+                            raise ValueError(
+                                f"Unsupported return_type '{return_type}'. Choose 'waveform', 'bytes', or 'file'."
+                            )
+            finally:
+                executor.shutdown(wait=True)
         finally:
             self.speed = orig_speed
             if player is not None:
