@@ -38,3 +38,26 @@ hide a systematic pronunciation or prosody failure.
 Fine-tuning should wait until the baseline has been listened to and the failure
 patterns are clear. Training audio must be appropriately licensed and recorded
 with speaker consent.
+
+## Blind A/B comparison
+
+Generate both systems using the same prompt set, then prepare a shuffled,
+balanced-order comparison:
+
+```powershell
+py -m evaluation.ab create --manifest-a evaluation_runs\A\manifest.csv --manifest-b evaluation_runs\B\manifest.csv --output-dir evaluation_runs\ab_study --seed 42
+```
+
+Share only `study.html` and its `audio` folder with listeners. Keep
+`answer_key.csv` private until ratings are collected. The page downloads each
+listener's responses as `ab_ratings.csv`.
+
+Summarize one combined response CSV against the private key:
+
+```powershell
+py -m evaluation.ab summarize --responses evaluation_runs\ab_ratings.csv --answer-key evaluation_runs\ab_study\answer_key.csv
+```
+
+The summary reports pairwise preference share (ties count as half a preference)
+and mean dimension scores. Missing scores are excluded from that dimension's
+mean; unanswered preferences are excluded from pairwise totals.
