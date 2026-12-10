@@ -23,7 +23,6 @@ from pathlib import Path
 from pythainlp.tokenize import Tokenizer as _PyThaiTokenizer
 
 from ._data import data_path
-from pythaitts._native import available as _native_available
 
 DEFAULT_DICT_PATH = data_path("dict.txt")
 
@@ -40,12 +39,6 @@ class Tokenizer:
         self._base_dict = words
         self._custom_words: set[str] = set()
         self._dict = set(self._base_dict)
-        self._native_trie = None
-        if _native_available():
-            import pythaitts._core as core
-            self._native_trie = core.Trie()
-            for word in self._dict:
-                self._native_trie.add(word)
         if custom_dict:
             self.add_words(custom_dict)
         else:
@@ -81,7 +74,6 @@ class Tokenizer:
             if w_str:
                 self._custom_words.add(w_str)
         self._dict = self._base_dict | self._custom_words
-        self._rebuild_native_trie()
         self._engine = _PyThaiTokenizer(custom_dict=self._dict, engine="newmm")
 
     def remove_words(self, words: Union[Iterable[str], dict, str]) -> None:
@@ -95,20 +87,7 @@ class Tokenizer:
             w_str = str(w).strip()
             self._custom_words.discard(w_str)
         self._dict = self._base_dict | self._custom_words
-        self._rebuild_native_trie()
         self._engine = _PyThaiTokenizer(custom_dict=self._dict, engine="newmm")
 
-    def _rebuild_native_trie(self) -> None:
-        if not _native_available():
-            self._native_trie = None
-            return
-        import pythaitts._core as core
-        trie = core.Trie()
-        for word in self._dict:
-            trie.add(word)
-        self._native_trie = trie
-
     def tokenize(self, text: str) -> list[str]:
-        if getattr(self, "_native_trie", None) is not None:
-            return self._native_trie.longest_matches(text)
         return self._engine.word_tokenize(text)

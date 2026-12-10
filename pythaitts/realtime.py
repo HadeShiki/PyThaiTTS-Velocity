@@ -20,10 +20,7 @@ from typing import Any, Callable, Iterable, Iterator, List, Optional, Union
 
 import numpy as np
 
-try:
-    from pythaitts._core import crossfade as _core_crossfade
-except ImportError:
-    _core_crossfade = None
+from pythaitts._native import crossfade as _native_crossfade
 
 
 def crossfade_audio(left: np.ndarray, right: np.ndarray, crossfade_ms: float, sample_rate: int) -> np.ndarray:
@@ -32,15 +29,13 @@ def crossfade_audio(left: np.ndarray, right: np.ndarray, crossfade_ms: float, sa
     if right.size == 0:
         return left
     overlap = max(1, int(sample_rate * crossfade_ms / 1000))
-    if _core_crossfade is not None:
-        return np.asarray(
-            _core_crossfade(
-                left.astype(np.float32).tolist(),
-                right.astype(np.float32).tolist(),
-                overlap,
-            ),
-            dtype=np.float32,
-        )
+    faded = _native_crossfade(
+        left.astype(np.float32).tolist(),
+        right.astype(np.float32).tolist(),
+        overlap,
+    )
+    if faded is not None:
+        return np.asarray(faded, dtype=np.float32)
     overlap = min(overlap, left.size, right.size)
     if overlap == 0:
         return np.concatenate((left, right))
@@ -52,6 +47,7 @@ def crossfade_audio(left: np.ndarray, right: np.ndarray, crossfade_ms: float, sa
             right[overlap:],
         )
     ).astype(np.float32)
+    return joined
 
 
 def crossfade_tail(previous: np.ndarray, current: np.ndarray, crossfade_ms: float, sample_rate: int) -> np.ndarray:

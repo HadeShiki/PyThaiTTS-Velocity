@@ -1,25 +1,19 @@
 """Access to the optional C++ accelerator (``pythaitts._core``).
 
-Every accelerated helper in this package also exists in pure Python. The
-extension is **opt-in** through ``PYTHAITTS_NATIVE=1`` while its output is still
-being verified against the Python implementation: the C++ normalizer and
-tokenizer currently differ from the Python code for elongated vowels, mai yamok
-and Latin tokens, so turning them on by default would silently change
-synthesis output. Once the two paths are proven equivalent, the default here
-can flip to ``True``.
+Only audio helpers live in the extension. Text rules and tokenization stay in
+Python: a native trie was tested against newmm and segmented some Thai words
+differently (``แม่ค้า|ขาย`` instead of ``แม่|ค้าขาย``), which changes the
+pronunciation, so it was removed rather than left to drift.
+
+Native audio code is on by default. Set ``PYTHAITTS_NATIVE=0`` to run the pure
+Python path.
 """
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import List, Optional, Sequence
 
-_TRUTHY = {"1", "true", "on", "yes", "cpp", "c++"}
-
-
-def native_enabled() -> bool:
-    """Return whether the accelerator has been explicitly enabled."""
-    return os.environ.get("PYTHAITTS_NATIVE", "").strip().lower() in _TRUTHY
-
+_FALSY = {"0", "false", "off", "no"}
 
 try:
     import pythaitts._core as _core
@@ -27,39 +21,27 @@ except ImportError:  # extension not built — every caller falls back to Python
     _core = None
 
 
+def native_enabled() -> bool:
+    """Return whether the accelerator has been disabled through the environment."""
+    return os.environ.get("PYTHAITTS_NATIVE", "").strip().lower() not in _FALSY
+
+
 def available() -> bool:
     """Return whether accelerated code may be used right now."""
     return native_enabled() and _core is not None
 
 
-def normalize_text(text: str) -> str:
-    """Accelerated text normalization; returns ``text`` unchanged if unavailable."""
-    if not available():
-        return text
-    return _core.normalize_text(text)
-
-
-def num_to_thai(num: str) -> Optional[str]:
-    """Accelerated number reading; ``None`` when the extension is unavailable."""
+def float32_to_pcm16(samples: Sequence[float]) -> Optional[List[int]]:
+    """Convert float samples to 16-bit PCM; ``None`` when native code is off."""
     if not available():
         return None
-    return _core.num_to_thai(num)
+    return _core.float32_to_pcm16(samples)
 
 
-def expand_maiyamok(text: str) -> Optional[str]:
-    """Accelerated ๆ expansion; ``None`` when the extension is unavailable."""
+def crossfade(
+    left: Sequence[float], right: Sequence[float], crossfade_samples: int
+) -> Optional[List[float]]:
+    """Blend two sample buffers; ``None`` when native code is off."""
     if not available():
         return None
-    return _core.expand_maiyamok(text)
-
-
-def ipa_to_kokoro(ipa: str) -> str:
-    if not available():
-        return ""
-    return _core.ipa_to_kokoro(ipa)
-
-
-def longest_matches(trie, text: str) -> list[str]:
-    if trie is None:
-        return []
-    return trie.longest_matches(text)
+    return _core.crossfade(left, right, crossfade_samples)

@@ -26,9 +26,9 @@ from a source checkout, install the build extra first:
 pip install ".[build]"
 ```
 
-The accelerator is currently opt-in at runtime — set `PYTHAITTS_NATIVE=1` to
-use it. It is disabled by default while its output is verified against the
-Python implementation, which is the reference behaviour.
+The accelerator covers audio conversion only; text normalization and
+tokenization always run in Python so they behave identically everywhere. It is
+on by default — set `PYTHAITTS_NATIVE=0` to force the pure-Python path.
 
 ## Usage
 
