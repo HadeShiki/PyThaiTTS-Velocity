@@ -43,6 +43,7 @@ setup(
         "vachanatts": ["vachanatts"],
         "vachana": ["vachanatts"],
         "realtime": ["RealtimeTTS"],
+        "voice-style": ["librosa>=0.10"],
     },
     license="Apache Software License 2.0",
     zip_safe=False,
