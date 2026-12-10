@@ -1,16 +1,16 @@
 ﻿case_id,category,text,audio_path,generation_seconds,audio_seconds
-tone_01,tones,ปา ป่า ป้า ป๊า ป๋า,tone_01.wav,,1.160000
-tone_02,tones,เขาข้าวเข้าข่าว,tone_02.wav,,0.940000
-question_01,questions,วันนี้ฝนตกหรือเปล่า,question_01.wav,,1.530000
-question_02,questions,จริงเหรอ แล้วจะไปตอนไหน,question_02.wav,,1.450000
-punct_01,phrasing,ตอนเช้าฉันไปตลาด ตอนบ่ายกลับมาทำงาน,punct_01.wav,,2.400000
-punct_02,phrasing,ถ้าพร้อมแล้ว เราเริ่มกันเลย,punct_02.wav,,1.540000
-focus_01,emphasis,ฉันอยากได้อันนี้ ไม่ใช่อันนั้น,focus_01.wav,,1.610000
-focus_02,emphasis,ขอบคุณมากนะ ดีใจจริง ๆ,focus_02.wav,,2.140000
-code_switch_01,code_switching,วันนี้มี meeting ตอนบ่าย,code_switch_01.wav,,1.540000
-code_switch_02,code_switching,เปิดแอปแล้วกดปุ่ม Settings,code_switch_02.wav,,1.600000
-numbers_01,normalization,มีผู้เข้าร่วม 42 คน เริ่มเวลา 09:30 น.,numbers_01.wav,,3.110000
-numbers_02,normalization,โทร 081-234-5678 ได้ตั้งแต่วันที่ 12 ธันวาคม,numbers_02.wav,,5.230000
-casual_01,casual_speech,อ๊าาาาาาา,casual_01.wav,,0.380000
-casual_02,casual_speech,บับบุ๊บบับบุ๊ย ยยยยยยยย บุ๊บ,casual_02.wav,,1.570000
-long_01,long_utterances,วันนี้อากาศดีมาก ฉันเลยชวนเพื่อนไปเดินเล่นที่สวนสาธารณะ แล้วแวะกินข้าวด้วยกัน,long_01.wav,,4.650000
+tone_01,tones,ปา ป่า ป้า ป๊า ป๋า,tone_01.wav,0.732787,1.160000
+tone_02,tones,เขาข้าวเข้าข่าว,tone_02.wav,0.579609,0.940000
+question_01,questions,วันนี้ฝนตกหรือเปล่า,question_01.wav,0.833780,1.530000
+question_02,questions,จริงเหรอ แล้วจะไปตอนไหน,question_02.wav,0.989415,1.450000
+punct_01,phrasing,ตอนเช้าฉันไปตลาด ตอนบ่ายกลับมาทำงาน,punct_01.wav,1.488843,2.400000
+punct_02,phrasing,ถ้าพร้อมแล้ว เราเริ่มกันเลย,punct_02.wav,0.897612,1.540000
+focus_01,emphasis,ฉันอยากได้อันนี้ ไม่ใช่อันนั้น,focus_01.wav,0.913606,1.610000
+focus_02,emphasis,ขอบคุณมากนะ ดีใจจริง ๆ,focus_02.wav,1.204056,2.140000
+code_switch_01,code_switching,วันนี้มี meeting ตอนบ่าย,code_switch_01.wav,0.882607,1.540000
+code_switch_02,code_switching,เปิดแอปแล้วกดปุ่ม Settings,code_switch_02.wav,0.972170,1.600000
+numbers_01,normalization,มีผู้เข้าร่วม 42 คน เริ่มเวลา 09:30 น.,numbers_01.wav,1.850906,3.110000
+numbers_02,normalization,โทร 081-234-5678 ได้ตั้งแต่วันที่ 12 ธันวาคม,numbers_02.wav,2.667159,5.230000
+casual_01,casual_speech,อ๊าาาาาาา,casual_01.wav,0.478718,0.380000
+casual_02,casual_speech,บับบุ๊บบับบุ๊ย ยยยยยยยย บุ๊บ,casual_02.wav,1.001500,1.570000
+long_01,long_utterances,วันนี้อากาศดีมาก ฉันเลยชวนเพื่อนไปเดินเล่นที่สวนสาธารณะ แล้วแวะกินข้าวด้วยกัน,long_01.wav,2.493693,4.640000
