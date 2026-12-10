@@ -28,14 +28,16 @@ THAI_TENS = ["", "สิบ", "ยี่สิบ", "สามสิบ", "ส�
 _PHONE_PATTERN = re.compile(
     r"(?<![\d.])(?:0\d{1,3}[-.]\d{3,4}[-.]\d{3,4}|0\d{8,9})(?![\d.])"
 )
+_PHONE_CONTEXT_PATTERN = re.compile(
+    rf"(โทร(?:ศัพท์)?)(\s*)({_PHONE_PATTERN.pattern})"
+)
 _PHONE_DIGITS = ("ศูนย์",) + tuple(THAI_ONES[1:])
 
 _IPA_TONES = set("˧˨˩˥˩˦˥˩˩˦↓↑→↘↗")
 _IPA_CHARS = set("ʔʰ̚ŋɕɔɛɯɤː̯")
 
 
-def _phone_number_to_thai(match):
-    phone = match.group(0)
+def _phone_number_text_to_thai(phone: str) -> str:
     if phone.isdigit():
         if len(phone) == 10:
             parts = (phone[:3], phone[3:6], phone[6:])
@@ -43,10 +45,26 @@ def _phone_number_to_thai(match):
             parts = (phone[:2], phone[2:5], phone[5:])
     else:
         parts = re.split(r"[-.]", phone)
-    return " ".join(
-        "".join(_PHONE_DIGITS[int(digit)] for digit in part)
+    return ", ".join(
+        " ".join(_PHONE_DIGITS[int(digit)] for digit in part)
         for part in parts
     )
+
+
+def _phone_number_to_thai(match: re.Match[str]) -> str:
+    return _phone_number_text_to_thai(match.group(0))
+
+
+def _normalize_phone_numbers(text: str) -> str:
+    def replace_phone_after_call_word(match: re.Match[str]) -> str:
+        return (
+            match.group(1)
+            + ", "
+            + _phone_number_text_to_thai(match.group(3))
+        )
+
+    text = _PHONE_CONTEXT_PATTERN.sub(replace_phone_after_call_word, text)
+    return _PHONE_PATTERN.sub(_phone_number_to_thai, text)
 
 
 def _is_ipa(pron: str) -> bool:
@@ -392,7 +410,7 @@ def preprocess_text(
     
     # Convert numbers to Thai text
     if expand_numbers:
-        result = _PHONE_PATTERN.sub(_phone_number_to_thai, result)
+        result = _normalize_phone_numbers(result)
 
         # Find all numbers in the text and replace them
         def replace_number(match):

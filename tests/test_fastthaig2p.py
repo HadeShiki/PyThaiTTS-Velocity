@@ -22,9 +22,15 @@ class TestFastThaiG2PComponents(unittest.TestCase):
         self.assertEqual(normalize("มี 42 คน"), "มี สี่สิบสอง คน")
 
     def test_normalizer_phone_numbers(self):
-        expected = "โทร ศูนย์แปดหนึ่ง สองสามสี่ ห้าหกเจ็ดแปด"
+        expected = "โทร, ศูนย์ แปด หนึ่ง, สอง สาม สี่, ห้า หก เจ็ด แปด"
         self.assertEqual(normalize("โทร 081-234-5678"), expected)
         self.assertEqual(normalize("โทร 0812345678"), expected)
+
+    def test_phone_number_commas_are_pause_tokens(self):
+        g2p = G2P()
+        phonemes = g2p.convert("โทร, ศูนย์")
+        self.assertEqual(phonemes, "/tʰoː˧/ /,/ /suːn˩˩˦/")
+        self.assertEqual(ipa_to_kokoro(phonemes), "tʰoː→ , suːn↗")
 
     def test_common_phrases_do_not_add_a_syllable_before_y_words(self):
         g2p = G2P()
@@ -246,7 +252,7 @@ class TestFastThaiG2PIntegration(unittest.TestCase):
 
         self.assertEqual(
             mock_instance.call_args.kwargs["text"],
-            "โทร ศูนย์แปดหนึ่ง สองสามสี่ ห้าหกเจ็ดแปด ได้ตั้งแต่วันที่ สิบสอง ธันวาคม",
+            "โทร, ศูนย์ แปด หนึ่ง, สอง สาม สี่, ห้า หก เจ็ด แปด ได้ตั้งแต่วันที่ สิบสอง ธันวาคม",
         )
 
     @patch('pythaitts.pretrained.fastthaig2p.FastThaiG2P')

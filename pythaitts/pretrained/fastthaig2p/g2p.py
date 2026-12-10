@@ -144,6 +144,8 @@ class G2P:
                     continue
                 if token in effective_custom_ipa:
                     phonemes.append(effective_custom_ipa[token])
+                elif token == ",":
+                    phonemes.append("/,/")
                 else:
                     ipa = self._ipa.get(token)
                     if ipa:

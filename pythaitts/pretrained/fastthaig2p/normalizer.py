@@ -36,8 +36,7 @@ import re
 from pythainlp.util import expand_maiyamok as _expand_maiyamok_pythainlp
 from pythaitts._native import normalize_text as _native_normalize_text
 from pythaitts.preprocess import (
-    _PHONE_PATTERN,
-    _phone_number_to_thai,
+    _normalize_phone_numbers,
 )
 
 # pythainlp defers its dictionary load to the first call — pay that cost at
@@ -646,7 +645,7 @@ def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] 
     text = _expand_units(text)
     text = _expand_symbols(text)
     text = _TIME_PATTERN.sub(_time_to_thai, text)
-    text = _PHONE_PATTERN.sub(_phone_number_to_thai, text)
+    text = _normalize_phone_numbers(text)
     text = _ALPHANUM_ID_PATTERN.sub(_alphanum_to_thai, text)
     text = _COMMA_NUMBER_PATTERN.sub(_strip_commas_and_convert, text)
     text = _NUMBER_PATTERN.sub(_number_or_id_to_thai, text)

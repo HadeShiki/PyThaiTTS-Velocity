@@ -87,7 +87,7 @@ class TestPreprocessText(unittest.TestCase):
         self.assertIn("หนึ่งร้อยยี่สิบสาม", result)
 
     def test_phone_numbers_are_read_digit_by_digit(self):
-        expected = "โทร ศูนย์แปดหนึ่ง สองสามสี่ ห้าหกเจ็ดแปด"
+        expected = "โทร, ศูนย์ แปด หนึ่ง, สอง สาม สี่, ห้า หก เจ็ด แปด"
         self.assertEqual(preprocess_text("โทร 081-234-5678"), expected)
         self.assertEqual(preprocess_text("โทร 0812345678"), expected)
         self.assertEqual(
