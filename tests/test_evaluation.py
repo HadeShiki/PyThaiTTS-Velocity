@@ -17,6 +17,19 @@ class TestListeningEvaluation(unittest.TestCase):
         cases = load_cases()
         self.assertGreaterEqual(len(cases), 10)
         self.assertTrue(all(case["id"] and case["category"] and case["text"] for case in cases))
+        vocabulary_cases = {
+            case["id"]: case["text"]
+            for case in cases
+            if case["category"] == "vocabulary"
+        }
+        self.assertEqual(
+            vocabulary_cases,
+            {
+                "vocabulary_01": "อยากได้คำอธิบายที่ชัดเจน",
+                "vocabulary_02": "อินฟลูเอนเซอร์คนนี้คุยผ่านวิดีโอคอล",
+                "vocabulary_03": "ยูทูบเบอร์คนนี้อธิบายได้เข้าใจง่าย",
+            },
+        )
 
     def test_ratings_template_and_category_summary(self):
         cases = [
