@@ -5,6 +5,7 @@ Unit tests for FastThaiG2P TTS integration
 import os
 import unittest
 import os
+import importlib.util
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -76,6 +77,50 @@ class TestFastThaiG2PComponents(unittest.TestCase):
         with patch.dict(sys.modules, {"librosa": None}):
             with self.assertRaisesRegex(ImportError, "voice-style"):
                 apply_voice_style(audio, "low")
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("librosa") is not None,
+        "librosa is an optional dependency",
+    )
+    def test_high_voice_style_limits_energy_in_silent_gaps(self):
+        sample_rate = 24000
+        audio = np.zeros(sample_rate * 2, dtype=np.float32)
+        active = np.zeros(audio.size, dtype=bool)
+        for start_time, end_time, frequency in (
+            (0.30, 0.55, 180.0),
+            (1.00, 1.25, 220.0),
+        ):
+            start = int(start_time * sample_rate)
+            end = int(end_time * sample_rate)
+            time = np.arange(end - start, dtype=np.float32) / sample_rate
+            envelope = np.ones_like(time)
+            ramp = int(sample_rate * 0.02)
+            envelope[:ramp] = np.linspace(0.0, 1.0, ramp)
+            envelope[-ramp:] = np.linspace(1.0, 0.0, ramp)
+            audio[start:end] = (
+                0.2 * envelope * np.sin(2 * np.pi * frequency * time)
+            )
+            active[start:end] = True
+
+        styled = apply_voice_style(audio, "high", sample_rate)
+        active_energy = float(np.sum(styled[active].astype(np.float64) ** 2))
+        silence_energy = float(np.sum(styled[~active].astype(np.float64) ** 2))
+        silence_to_active_db = 10 * np.log10(
+            max(silence_energy, 1e-30) / max(active_energy, 1e-30)
+        )
+
+        self.assertEqual(styled.shape, audio.shape)
+        self.assertTrue(np.isfinite(styled).all())
+        self.assertLess(silence_to_active_db, -40.0)
+
+        time = np.arange(sample_rate, dtype=np.float32) / sample_rate
+        tone = (0.2 * np.sin(2 * np.pi * 200 * time)).astype(np.float32)
+        shifted_tone = apply_voice_style(tone, "high", sample_rate)
+        frequencies = np.fft.rfftfreq(tone.size, d=1 / sample_rate)
+        dominant_frequency = frequencies[
+            np.argmax(np.abs(np.fft.rfft(shifted_tone)))
+        ]
+        self.assertAlmostEqual(dominant_frequency, 209.0, delta=2.0)
 
     def test_native_mode_fallback_parity(self):
         text = "อ๊าาาาาาา"
