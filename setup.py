@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from setuptools import find_packages, setup
+from setuptools import find_packages, setup, Extension
+from setuptools.command.build_ext import build_ext
 
 with open("README.md","r",encoding="utf-8-sig") as f:
     readme = f.read()
@@ -7,16 +8,28 @@ with open("README.md","r",encoding="utf-8-sig") as f:
 with open("requirements.txt","r",encoding="utf-8-sig") as f:
     requirements = [i.strip() for i in f.readlines()]
 
+try:
+    import pybind11
+    ext_modules = [Extension(
+        "pythaitts._core",
+        ["pythaitts/_core.cpp"],
+        include_dirs=[pybind11.get_include()],
+        language="c++",
+        extra_compile_args=["-std=c++17", "/std:c++17"],
+    )]
+except ImportError:
+    ext_modules = []
+
 setup(
-    name="PyThaiTTS",
+    name="PyThaiTTS-Velocity",
     version="1.0.0",
-    description="Open Source Thai Text-to-speech library in Python",
+    description="High-quality Thai TTS built for speed.",
     long_description=readme,
     long_description_content_type="text/markdown",
-    author="Wannaphong",
-    author_email="wannaphong@yahoo.com",
-    url="https://github.com/pythainlp/pythaitts",
+    author="HadeShiki",
+    url="https://github.com/HadeShiki/PyThaiTTS-Velocity",
     packages=find_packages(),
+    ext_modules=ext_modules,
     package_data={
         "pythaitts.pretrained.fastthaig2p": ["data/*", "data/fallback/*"],
         "pythaitts.pretrained.makham": ["data/*"],
