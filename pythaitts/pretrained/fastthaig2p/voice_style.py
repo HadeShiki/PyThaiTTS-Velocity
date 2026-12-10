@@ -72,10 +72,13 @@ def apply_voice_style(audio, style="natural", sample_rate=24000):
             '`pip install "PyThaiTTS-Velocity[voice-style]"`.'
         ) from exc
 
+    n_fft = 512 if style == "high" else 2048
     shifted = librosa.effects.pitch_shift(
         y=np.asarray(audio, dtype=np.float32),
         sr=sample_rate,
         n_steps=pitch_steps,
+        n_fft=n_fft,
+        hop_length=n_fft // 4,
     )
     styled = np.asarray(shifted, dtype=np.float32)
     if styled.shape != audio.shape:
