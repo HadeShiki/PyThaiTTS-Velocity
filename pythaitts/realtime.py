@@ -20,6 +20,57 @@ from typing import Any, Callable, Iterable, Iterator, List, Optional, Union
 
 import numpy as np
 
+try:
+    from pythaitts._core import crossfade as _core_crossfade
+except ImportError:
+    _core_crossfade = None
+
+
+def crossfade_audio(left: np.ndarray, right: np.ndarray, crossfade_ms: float, sample_rate: int) -> np.ndarray:
+    if left.size == 0:
+        return right
+    if right.size == 0:
+        return left
+    overlap = max(1, int(sample_rate * crossfade_ms / 1000))
+    if _core_crossfade is not None:
+        return np.asarray(
+            _core_crossfade(
+                left.astype(np.float32).tolist(),
+                right.astype(np.float32).tolist(),
+                overlap,
+            ),
+            dtype=np.float32,
+        )
+    overlap = min(overlap, left.size, right.size)
+    if overlap == 0:
+        return np.concatenate((left, right))
+    weights = np.linspace(0.0, 1.0, overlap, dtype=np.float32)
+    joined = np.concatenate(
+        (
+            left[:-overlap],
+            left[-overlap:] * (1.0 - weights) + right[:overlap] * weights,
+            right[overlap:],
+        )
+    ).astype(np.float32)
+
+
+def crossfade_tail(previous: np.ndarray, current: np.ndarray, crossfade_ms: float, sample_rate: int) -> np.ndarray:
+    if previous.size == 0 or current.size == 0:
+        return current
+    overlap = min(
+        max(1, int(sample_rate * crossfade_ms / 1000)),
+        previous.size,
+        current.size,
+    )
+    weights = np.linspace(0.0, 1.0, overlap, dtype=np.float32)
+    crossfaded = current.copy()
+    crossfaded[:overlap] = (
+        previous[-overlap:] * (1.0 - weights)
+        + current[:overlap] * weights
+    )
+    return crossfaded
+    return joined
+
 # Try importing BaseEngine from RealtimeTTS library
 try:
     from RealtimeTTS.engines.base_engine import BaseEngine, TimingInfo
