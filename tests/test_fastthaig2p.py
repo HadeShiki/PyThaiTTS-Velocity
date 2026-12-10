@@ -21,6 +21,11 @@ class TestFastThaiG2PComponents(unittest.TestCase):
     def test_normalizer_numbers(self):
         self.assertEqual(normalize("มี 42 คน"), "มี สี่สิบสอง คน")
 
+    def test_normalizer_phone_numbers(self):
+        expected = "โทร ศูนย์แปดหนึ่ง สองสามสี่ ห้าหกเจ็ดแปด"
+        self.assertEqual(normalize("โทร 081-234-5678"), expected)
+        self.assertEqual(normalize("โทร 0812345678"), expected)
+
     def test_normalizer_decimal(self):
         self.assertEqual(normalize("3.14"), "สามจุดหนึ่งสี่")
 
@@ -203,6 +208,21 @@ class TestFastThaiG2PIntegration(unittest.TestCase):
         tts.tts("สวัสดีครับ")
         call_args = mock_instance.call_args
         self.assertEqual(call_args.kwargs['speaker_idx'], "thai_som")
+
+    @patch('pythaitts.pretrained.fastthaig2p.FastThaiG2P')
+    def test_fastthaig2p_phone_number_text_is_not_read_as_quantity(
+        self, mock_fastthaig2p_cls
+    ):
+        mock_instance = Mock()
+        mock_fastthaig2p_cls.return_value = mock_instance
+
+        tts = TTS(pretrained="fastthaig2p")
+        tts.tts("โทร 081-234-5678 ได้ตั้งแต่วันที่ 12 ธันวาคม")
+
+        self.assertEqual(
+            mock_instance.call_args.kwargs["text"],
+            "โทร ศูนย์แปดหนึ่ง สองสามสี่ ห้าหกเจ็ดแปด ได้ตั้งแต่วันที่ สิบสอง ธันวาคม",
+        )
 
     @patch('pythaitts.pretrained.fastthaig2p.FastThaiG2P')
     def test_fastthaig2p_with_preprocessing(self, mock_fastthaig2p_cls):
