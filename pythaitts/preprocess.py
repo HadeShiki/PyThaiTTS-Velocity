@@ -23,7 +23,30 @@ from pythaitts._native import normalize_text as _native_normalize_text
 
 
 # Thai number words
-THAI_ONES = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
+THAI_DIGITS = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
+
+def _phone_digits_to_thai(digits: str) -> str:
+    groups = []
+    if len(digits) == 10:
+        groups = [digits[0:3], digits[3:6], digits[6:10]]
+    elif len(digits) == 9:
+        groups = [digits[0:2], digits[2:5], digits[5:9]]
+    else:
+        groups = [digits]
+    out_groups = []
+    for g in groups:
+        out_groups.append(" ".join(THAI_DIGITS[int(d)] for d in g))
+    return "  ".join(out_groups)
+
+def normalize_phone_numbers(text: str) -> str:
+    text = re.sub(r"โทร(\d)", r"โทร \1", text)
+    def repl(m):
+        digits = re.sub(r"\D", "", m.group(0))
+        if len(digits) < 9:
+            return m.group(0)
+        return _phone_digits_to_thai(digits)
+    text = re.sub(r"\b0[\d\- ]{8,}\d\b", repl, text)
+    return text
 THAI_TENS = ["", "สิบ", "ยี่สิบ", "สามสิบ", "สี่สิบ", "ห้าสิบ", "หกสิบ", "เจ็ดสิบ", "แปดสิบ", "เก้าสิบ"]
 _PHONE_PATTERN = re.compile(
     r"(?<![\d.])(?:0\d{1,3}[-.]\d{3,4}[-.]\d{3,4}|0\d{8,9})(?![\d.])"
@@ -31,7 +54,7 @@ _PHONE_PATTERN = re.compile(
 _PHONE_CONTEXT_PATTERN = re.compile(
     rf"(โทร(?:ศัพท์)?)(\s*)({_PHONE_PATTERN.pattern})"
 )
-_PHONE_DIGITS = ("ศูนย์",) + tuple(THAI_ONES[1:])
+_PHONE_DIGITS = tuple(THAI_DIGITS)
 
 _IPA_TONES = set("˧˨˩˥˩˦˥˩˩˦↓↑→↘↗")
 _IPA_CHARS = set("ʔʰ̚ŋɕɔɛɯɤː̯")
