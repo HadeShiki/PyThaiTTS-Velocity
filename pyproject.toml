@@ -1,0 +1,14 @@
+# Build configuration for PyThaiTTS-Velocity.
+#
+# Package metadata still lives in setup.py, which setuptools reads directly.
+# This file exists so that pip builds the optional C++ accelerator
+# (pythaitts._core) inside an isolated environment that actually has pybind11
+# and a compiler. Without it, `pip install pythaitts` silently produced a
+# pure-Python wheel.
+[build-system]
+requires = [
+    "setuptools>=61",
+    "wheel",
+    "pybind11>=2.10",
+]
+build-backend = "setuptools.build_meta"

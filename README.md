@@ -17,6 +17,19 @@ Install by pip:
 pip install pythaitts
 ```
 
+A wheel ships an optional C++ accelerator. It is downloaded and used
+automatically when it imports; when it cannot be built (no compiler) the
+package falls back to the equivalent pure-Python implementation. To build it
+from a source checkout, install the build extra first:
+
+```sh
+pip install ".[build]"
+```
+
+The accelerator is currently opt-in at runtime — set `PYTHAITTS_NATIVE=1` to
+use it. It is disabled by default while its output is verified against the
+Python implementation, which is the reference behaviour.
+
 ## Usage
 
 ### Basic Usage

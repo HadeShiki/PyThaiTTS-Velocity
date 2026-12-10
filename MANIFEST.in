@@ -1,0 +1,26 @@
+# sdist contents for PyThaiTTS-Velocity.
+#
+# `package_data` in setup.py only covers wheels; without this file an sdist
+# ships the Python sources but not the runtime data or the C++ source, so a
+# `pip install` from sdist fails at import time with FileNotFoundError.
+
+# Source needed to compile the optional accelerator from an sdist.
+include pythaitts/_core.cpp
+
+include README.md
+include LICENSE
+include requirements.txt
+
+# Runtime data: the word dictionary, IPA table, OOV fallback models and the
+# quantized Paradee voice all ship inside the package.
+recursive-include pythaitts/pretrained/fastthaig2p/data *
+recursive-include pythaitts/pretrained/makham/data *
+
+# Never ship local environments, build output, sample audio or notebooks.
+prune .venv
+prune .github
+prune build
+prune dist
+prune notebook
+prune evaluation_runs
+global-exclude *.wav *.ipynb

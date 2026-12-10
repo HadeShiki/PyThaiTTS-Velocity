@@ -126,13 +126,17 @@ std::string expand_maiyamok(const std::string& text) {
         unsigned char c = (unsigned char)text[i];
         if (c == 0xE0 && i + 2 < text.size() && (unsigned char)text[i+1] == 0xB9 && (unsigned char)text[i+2] == 0x86) {
             if (!out.empty()) {
-                size_t j = out.size();
-                while (j > 0) {
-                    unsigned char b = (unsigned char)out[j-1];
-                    if ((b & 0x80) == 0 || (b & 0xC0) == 0xC0) break;
-                    --j;
+                // Copy the last UTF-8 character (not the last byte) so the
+                // result stays valid UTF-8. Step back over continuation bytes,
+                // then onto the leading byte of that character.
+                size_t start = out.size();
+                while (start > 0 && ((unsigned char)out[start - 1] & 0xC0) == 0x80) {
+                    --start;
                 }
-                out += out.substr(j);
+                if (start > 0) {
+                    --start;
+                }
+                out += out.substr(start);
             }
             i += 3;
         } else {

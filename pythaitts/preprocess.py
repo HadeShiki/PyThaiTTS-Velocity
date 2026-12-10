@@ -10,20 +10,19 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Union
 
-try:
-    from pythaitts._core import (
-        num_to_thai as _core_num_to_thai,
-        expand_maiyamok as _core_expand_maiyamok,
-    )
-except ImportError:
-    _core_num_to_thai = None
-    _core_expand_maiyamok = None
-
+from pythaitts._native import expand_maiyamok as _native_expand_maiyamok
 from pythaitts._native import normalize_text as _native_normalize_text
+from pythaitts._native import num_to_thai as _native_num_to_thai
 
 
 # Thai number words
+# THAI_DIGITS is indexed by the digit itself (0-9) and is used when reading
+# numbers digit by digit (phone numbers, decimal fractions).
 THAI_DIGITS = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
+# THAI_ONES is indexed by a place value multiplier (0-9) and is used when
+# building written numbers (หนึ่งร้อย, สองพัน, ...). Index 0 is empty so that
+# callers can skip a place without a special case, mirroring THAI_TENS.
+THAI_ONES = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
 
 def _phone_digits_to_thai(digits: str) -> str:
     groups = []
@@ -245,8 +244,9 @@ def num_to_thai(num_str: str) -> str:
         >>> num_to_thai("1000")
         'หนึ่งพัน'
     """
-    if _core_num_to_thai is not None:
-        return _core_num_to_thai(str(num_str))
+    fast = _native_num_to_thai(str(num_str))
+    if fast is not None:
+        return fast
 
     # Handle decimal numbers
     if '.' in num_str:
@@ -348,8 +348,9 @@ def expand_maiyamok(text: str) -> str:
     if 'ๆ' not in text:
         return text
 
-    if _core_expand_maiyamok is not None:
-        return _core_expand_maiyamok(text)
+    fast = _native_expand_maiyamok(text)
+    if fast is not None:
+        return fast
     
     result = []
     i = 0

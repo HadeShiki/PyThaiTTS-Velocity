@@ -635,7 +635,11 @@ def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] 
     :param dict custom_dict: Optional custom word dictionary to protect custom words
         from being unintentionally expanded by abbreviations or normalizer rules.
     """
-    text = _native_normalize_text(text)
+    # The accelerated normalizer expands Thai abbreviations on its own, which
+    # would override a custom_dict entry such as "ก.พ." — so it is only used
+    # when no custom dictionary is in play.
+    if not custom_dict:
+        text = _native_normalize_text(text)
     text = _normalize_elongated_text(text)
     text = _expand_maiyamok(text)
     text = _thai_numerals_to_arabic(text)
