@@ -620,6 +620,13 @@ def _thai_numerals_to_arabic(text: str) -> str:
     return text
 
 
+def _normalize_elongated_text(text: str) -> str:
+    text = re.sub(r"([าำิีึืุูเแโใไ])\1{2,}", lambda match: match.group()[0], text)
+    text = re.sub(r"([ก-ฮ])\1{2,}", lambda match: match.group()[0] * 3, text)
+    text = re.sub(r"([A-Za-z])\1{2,}", lambda match: match.group()[0] * 3, text)
+    return text
+
+
 def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] = None) -> str:
     """Normalize text for TTS: convert numbers, abbreviations, and special
     characters to speakable Thai words.
@@ -631,6 +638,7 @@ def normalize(text: str, spell_latin: bool = False, custom_dict: Optional[dict] 
     :param dict custom_dict: Optional custom word dictionary to protect custom words
         from being unintentionally expanded by abbreviations or normalizer rules.
     """
+    text = _normalize_elongated_text(text)
     text = _expand_maiyamok(text)
     text = _thai_numerals_to_arabic(text)
     text = _EMAIL_PATTERN.sub(_email_to_thai, text)
