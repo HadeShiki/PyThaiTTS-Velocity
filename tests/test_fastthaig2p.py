@@ -5,11 +5,18 @@ Unit tests for FastThaiG2P TTS integration
 import os
 import unittest
 import os
+import sys
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
 
 from pythaitts import TTS, EnglishG2P, en_g2p, en_to_ipa, en_ipa_to_thai_ipa
 from pythaitts.pretrained.fastthaig2p import G2P, Tokenizer, normalize, ipa_to_kokoro, FastThaiG2P
+from pythaitts.pretrained.fastthaig2p.voice_style import (
+    VOICE_STYLE_PRESETS,
+    apply_voice_style,
+    normalize_voice_style,
+)
 
 
 class TestFastThaiG2PComponents(unittest.TestCase):
@@ -36,6 +43,39 @@ class TestFastThaiG2PComponents(unittest.TestCase):
     def test_normalizer_mixed_laughter(self):
         normalized = normalize("บับบุ๊บบับบุ๊ย ยยยยยยยย บุ๊บ")
         self.assertEqual(normalized, "บับบุ๊บบับบุ๊ย ยยย บุ๊บ")
+
+    def test_voice_style_presets_are_subtle(self):
+        for pitch_steps, tilt_db in VOICE_STYLE_PRESETS.values():
+            self.assertLessEqual(abs(pitch_steps), 0.75)
+            self.assertLessEqual(abs(tilt_db), 0.6)
+
+    def test_voice_style_aliases_and_neutral_identity(self):
+        audio = np.linspace(-0.2, 0.2, 64, dtype=np.float32)
+
+        self.assertEqual(normalize_voice_style("ต่ำ"), "low")
+        self.assertEqual(normalize_voice_style("แหลม"), "high")
+        self.assertIs(apply_voice_style(audio, "ธรรมชาติ"), audio)
+
+    def test_voice_style_uses_optional_pitch_shifter_and_preserves_shape(self):
+        audio = np.sin(np.linspace(0, 20, 2400)).astype(np.float32) * 0.2
+        effects = SimpleNamespace(
+            pitch_shift=Mock(side_effect=lambda y, **kwargs: y.copy())
+        )
+        fake_librosa = SimpleNamespace(effects=effects)
+
+        with patch.dict(sys.modules, {"librosa": fake_librosa}):
+            styled = apply_voice_style(audio, "bright")
+
+        self.assertEqual(styled.shape, audio.shape)
+        self.assertTrue(np.isfinite(styled).all())
+        effects.pitch_shift.assert_called_once()
+        self.assertEqual(effects.pitch_shift.call_args.kwargs["n_steps"], 0.35)
+
+    def test_voice_style_requires_optional_dependency_only_when_used(self):
+        audio = np.ones(64, dtype=np.float32) * 0.1
+        with patch.dict(sys.modules, {"librosa": None}):
+            with self.assertRaisesRegex(ImportError, "voice-style"):
+                apply_voice_style(audio, "low")
 
     def test_native_mode_fallback_parity(self):
         text = "อ๊าาาาาาา"
@@ -205,6 +245,34 @@ class TestFastThaiG2PIntegration(unittest.TestCase):
         self.assertEqual(call_args.kwargs['speaker_idx'], "thai_som")
 
     @patch('pythaitts.pretrained.fastthaig2p.FastThaiG2P')
+    def test_fastthaig2p_voice_style_forwarded(self, mock_fastthaig2p_cls):
+        mock_instance = Mock()
+        mock_fastthaig2p_cls.return_value = mock_instance
+
+        tts = TTS(pretrained="fastthaig2p")
+        tts.tts("สวัสดี", voice_style="warm")
+
+        self.assertEqual(mock_instance.call_args.kwargs["voice_style"], "warm")
+
+    @patch('pythaitts.pretrained.fastthaig2p.FastThaiG2P')
+    def test_fastthaig2p_stream_voice_style_forwarded(self, mock_fastthaig2p_cls):
+        mock_instance = Mock()
+        mock_fastthaig2p_cls.return_value = mock_instance
+
+        tts = TTS(pretrained="fastthaig2p")
+        tts.stream("สวัสดี", voice_style="soft")
+
+        self.assertEqual(mock_instance.stream.call_args.kwargs["voice_style"], "soft")
+
+    def test_voice_style_is_restricted_to_fastthaig2p(self):
+        tts = object.__new__(TTS)
+        tts.pretrained = "vachana"
+        tts.model = Mock()
+
+        with self.assertRaisesRegex(ValueError, "only by FastThaiG2P"):
+            tts.tts("สวัสดี", voice_style="high")
+
+    @patch('pythaitts.pretrained.fastthaig2p.FastThaiG2P')
     def test_fastthaig2p_with_preprocessing(self, mock_fastthaig2p_cls):
         mock_instance = Mock()
         mock_instance.return_value = "/tmp/output.wav"
@@ -227,6 +295,7 @@ class TestFastThaiG2PDirect(unittest.TestCase):
     def test_generate_converts_text_once(self):
         model = object.__new__(FastThaiG2P)
         model._onnx = True
+        model.sample_rate = 24000
         model._voice = [np.zeros((1, 256), dtype=np.float32)]
         model._vocab = {"a": 1}
         model.speed = 1.0
