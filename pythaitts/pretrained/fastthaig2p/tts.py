@@ -40,14 +40,14 @@ import numpy as np
 
 from .g2p import G2P
 from .kokoro import ipa_to_kokoro
-from pythaitts._native import float32_to_pcm16 as _native_float32_to_pcm16
+from pythaitts._native import float32_to_pcm16_array as _native_float32_to_pcm16_array
 
 
 def _float32_to_pcm16(audio: np.ndarray) -> np.ndarray:
     clipped = np.clip(audio, -1.0, 1.0).astype(np.float32, copy=False)
-    pcm = _native_float32_to_pcm16(clipped)
+    pcm = _native_float32_to_pcm16_array(clipped)
     if pcm is not None:
-        return np.asarray(pcm, dtype=np.int16)
+        return pcm
     return (clipped * 32767).astype(np.int16)
 
 

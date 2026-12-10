@@ -16,7 +16,7 @@ from typing import Optional, Union
 
 import numpy as np
 
-from pythaitts._native import float32_to_pcm16 as _native_float32_to_pcm16
+from pythaitts._native import float32_to_pcm16_array as _native_float32_to_pcm16_array
 
 
 def to_waveform(audio, limiter: str = "clip") -> np.ndarray:
@@ -48,9 +48,9 @@ def to_waveform(audio, limiter: str = "clip") -> np.ndarray:
 def float32_to_pcm16_array(audio) -> np.ndarray:
     """Convert a float waveform to an int16 PCM array (native buffer path)."""
     clipped = np.clip(np.asarray(audio, dtype=np.float32).reshape(-1), -1.0, 1.0)
-    pcm = _native_float32_to_pcm16(clipped)
+    pcm = _native_float32_to_pcm16_array(clipped)
     if pcm is not None:
-        return np.asarray(pcm, dtype=np.int16)
+        return pcm
     return (clipped * 32767).astype(np.int16)
 
 
