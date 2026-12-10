@@ -19,6 +19,8 @@ except ImportError:
     _core_num_to_thai = None
     _core_expand_maiyamok = None
 
+from pythaitts._native import normalize_text as _native_normalize_text
+
 
 # Thai number words
 THAI_ONES = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
@@ -345,7 +347,7 @@ def preprocess_text(
         >>> preprocess_text("ไปเพชรบุรี", custom_dict={"เพชรบุรี": "เพ็ดชะบุรี"})
         'ไปเพ็ดชะบุรี'
     """
-    result = text
+    result = _native_normalize_text(text)
 
     result = re.sub(r"([าำิีึืุูเแโใไ])\1{2,}", lambda match: match.group()[0], result)
     result = re.sub(r"([ก-ฮ])\1{2,}", lambda match: match.group()[0] * 3, result)
