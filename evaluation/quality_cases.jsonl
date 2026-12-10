@@ -1,0 +1,15 @@
+{"id":"tone_01","category":"tones","text":"ปา ป่า ป้า ป๊า ป๋า"}
+{"id":"tone_02","category":"tones","text":"เขาข้าวเข้าข่าว"}
+{"id":"question_01","category":"questions","text":"วันนี้ฝนตกหรือเปล่า"}
+{"id":"question_02","category":"questions","text":"จริงเหรอ แล้วจะไปตอนไหน"}
+{"id":"punct_01","category":"phrasing","text":"ตอนเช้าฉันไปตลาด ตอนบ่ายกลับมาทำงาน"}
+{"id":"punct_02","category":"phrasing","text":"ถ้าพร้อมแล้ว เราเริ่มกันเลย"}
+{"id":"focus_01","category":"emphasis","text":"ฉันอยากได้อันนี้ ไม่ใช่อันนั้น"}
+{"id":"focus_02","category":"emphasis","text":"ขอบคุณมากนะ ดีใจจริง ๆ"}
+{"id":"code_switch_01","category":"code_switching","text":"วันนี้มี meeting ตอนบ่าย"}
+{"id":"code_switch_02","category":"code_switching","text":"เปิดแอปแล้วกดปุ่ม Settings"}
+{"id":"numbers_01","category":"normalization","text":"มีผู้เข้าร่วม 42 คน เริ่มเวลา 09:30 น."}
+{"id":"numbers_02","category":"normalization","text":"โทร 081-234-5678 ได้ตั้งแต่วันที่ 12 ธันวาคม"}
+{"id":"casual_01","category":"casual_speech","text":"อ๊าาาาาาา"}
+{"id":"casual_02","category":"casual_speech","text":"บับบุ๊บบับบุ๊ย ยยยยยยยย บุ๊บ"}
+{"id":"long_01","category":"long_utterances","text":"วันนี้อากาศดีมาก ฉันเลยชวนเพื่อนไปเดินเล่นที่สวนสาธารณะ แล้วแวะกินข้าวด้วยกัน"}
