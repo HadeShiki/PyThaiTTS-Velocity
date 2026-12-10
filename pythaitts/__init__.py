@@ -143,7 +143,6 @@ class TTS:
         filename: str = None,
         preprocess: bool = True,
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
-        voice_style: str = "natural",
         **kwargs,
     ):
         """
@@ -156,18 +155,8 @@ class TTS:
         :param str filename: path filename for save wav file if return_type is file.
         :param bool preprocess: whether to preprocess text (convert numbers to Thai text and expand ๆ). Default is True.
         :param custom_dict: Optional custom word dictionary for custom Thai pronunciation in words
-        :param str voice_style: Subtle FastThaiG2P preset: natural, low, high, warm, bright, or soft
         :param kwargs: Additional parameters passed to the underlying model.
         """
-        from pythaitts.pretrained.fastthaig2p.voice_style import normalize_voice_style
-
-        voice_style = normalize_voice_style(voice_style)
-        if voice_style != "natural" and self.pretrained not in (
-            "fastthaig2p",
-            "FastThaiG2P",
-        ):
-            raise ValueError("voice_style presets are currently supported only by FastThaiG2P.")
-
         effective_custom_dict = (
             custom_dict if custom_dict is not None else getattr(self, "custom_dict", None)
         )
@@ -206,8 +195,6 @@ class TTS:
             if speaker_idx in ("Linda", "newvoice_female", None):
                 speaker_idx = "thai_som"
             call_kwargs = dict(kwargs)
-            if voice_style != "natural":
-                call_kwargs["voice_style"] = voice_style
             if effective_custom_dict is not None:
                 call_kwargs["custom_dict"] = effective_custom_dict
             return self.model(
@@ -260,7 +247,6 @@ class TTS:
         preprocess: bool = True,
         max_phonemes: int = 400,
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
-        voice_style: str = "natural",
         **kwargs,
     ):
         """
@@ -273,28 +259,16 @@ class TTS:
         :param bool preprocess: Whether to preprocess text (numbers to words, ๆ)
         :param int max_phonemes: Maximum phonemes per synthesized chunk
         :param custom_dict: Optional custom word dictionary for custom Thai pronunciation in words
-        :param str voice_style: Subtle FastThaiG2P preset: natural, low, high, warm, bright, or soft
         :param kwargs: Additional parameters passed to the model
         :return: Generator yielding audio chunks
         """
         effective_custom_dict = (
             custom_dict if custom_dict is not None else getattr(self, "custom_dict", None)
         )
-        from pythaitts.pretrained.fastthaig2p.voice_style import normalize_voice_style
-
-        voice_style = normalize_voice_style(voice_style)
-        if voice_style != "natural" and self.pretrained not in (
-            "fastthaig2p",
-            "FastThaiG2P",
-        ):
-            raise ValueError("voice_style presets are currently supported only by FastThaiG2P.")
 
         if self.pretrained in ("fastthaig2p", "FastThaiG2P"):
             if speaker_idx in ("Linda", "newvoice_female", None):
                 speaker_idx = "thai_som"
-            call_kwargs = dict(kwargs)
-            if voice_style != "natural":
-                call_kwargs["voice_style"] = voice_style
             return self.model.stream(
                 text=text,
                 speaker_idx=speaker_idx,
@@ -303,7 +277,7 @@ class TTS:
                 preprocess=preprocess,
                 max_phonemes=max_phonemes,
                 custom_dict=effective_custom_dict,
-                **call_kwargs,
+                **kwargs,
             )
         elif self.pretrained in ("makham", "MakHamTTS"):
             if speaker_idx in ("Linda", "thai_som", None):
