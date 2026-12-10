@@ -10,6 +10,15 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Union
 
+try:
+    from pythaitts._core import (
+        num_to_thai as _core_num_to_thai,
+        expand_maiyamok as _core_expand_maiyamok,
+    )
+except ImportError:
+    _core_num_to_thai = None
+    _core_expand_maiyamok = None
+
 
 # Thai number words
 THAI_ONES = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
@@ -174,6 +183,9 @@ def num_to_thai(num_str: str) -> str:
         >>> num_to_thai("1000")
         'หนึ่งพัน'
     """
+    if _core_num_to_thai is not None:
+        return _core_num_to_thai(str(num_str))
+
     # Handle decimal numbers
     if '.' in num_str:
         integer_part, decimal_part = num_str.split('.')
@@ -273,6 +285,9 @@ def expand_maiyamok(text: str) -> str:
     """
     if 'ๆ' not in text:
         return text
+
+    if _core_expand_maiyamok is not None:
+        return _core_expand_maiyamok(text)
     
     result = []
     i = 0
