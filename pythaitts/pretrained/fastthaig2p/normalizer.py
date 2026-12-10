@@ -35,6 +35,10 @@ from __future__ import annotations
 import re
 from pythainlp.util import expand_maiyamok as _expand_maiyamok_pythainlp
 from pythaitts._native import normalize_text as _native_normalize_text
+from pythaitts.preprocess import (
+    _PHONE_PATTERN,
+    _phone_number_to_thai,
+)
 
 # pythainlp defers its dictionary load to the first call — pay that cost at
 # import time rather than on the first online request containing ๆ (~330ms)
@@ -270,7 +274,6 @@ _THAI_NUMERAL_PATTERN = re.compile(r"[๐-๙]+")
 # optional trailing นาฬิกา / น. is consumed so "8:00 น." doesn't duplicate it
 _TIME_PATTERN = re.compile(r"\b(\d{1,2}):(\d{2})(?:\s*(?:นาฬิกา|น\.))?")
 _EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_PHONE_PATTERN = re.compile(r"\d{2,4}[-\.]\d{3,4}[-\.]\d{3,4}")
 _ALPHANUM_ID_PATTERN = re.compile(
     r"[A-Za-z]+[\-]?\d+[\-\dA-Za-z]*|\d+[\-]?[A-Za-z]+[\-\dA-Za-z]*"
 )
@@ -392,12 +395,6 @@ def _time_to_thai(match: re.Match) -> str:
     if minutes:
         result += _integer_to_thai(minutes) + "นาที"
     return result
-
-
-def _phone_number_to_thai(match: re.Match) -> str:
-    phone = match.group(0)
-    parts = re.split(r"[-.]", phone)
-    return " ".join(_digits_to_thai(p) for p in parts)
 
 
 def _alphanum_to_thai(match: re.Match) -> str:
