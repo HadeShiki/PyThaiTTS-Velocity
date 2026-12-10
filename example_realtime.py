@@ -21,7 +21,7 @@ def main():
     print(f"Streaming text: {text}\n")
 
     for i, audio_chunk in enumerate(tts.stream(text, return_type="waveform"), start=1):
-        duration = len(audio_chunk) / 24000.0
+        duration = len(audio_chunk) / float(tts.sample_rate)
         print(f"  Chunk {i}: {len(audio_chunk)} samples ({duration:.2f}s of audio)")
 
     print("\nDone!")

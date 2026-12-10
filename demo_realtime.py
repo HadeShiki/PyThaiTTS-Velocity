@@ -10,6 +10,7 @@ Demonstrates:
 4. FastThaiG2PEngine integration with KoljaB/RealtimeTTS.
 """
 
+import asyncio
 import time
 from pythaitts import TTS, RealtimeTTS, FastThaiG2PEngine
 
@@ -50,7 +51,7 @@ def main():
             ttfa = elapsed
             print(f"⚡ Time to First Audio (TTFA): {ttfa * 1000:.1f} ms!")
 
-        duration = len(audio_chunk) / 24000.0
+        duration = len(audio_chunk) / float(tts.sample_rate)
         total_audio_samples += len(audio_chunk)
         print(
             f"  [Chunk {chunk_count}] Received {len(audio_chunk)} samples "
@@ -58,7 +59,7 @@ def main():
         )
 
     total_time = time.time() - t0
-    total_audio_sec = total_audio_samples / 24000.0
+    total_audio_sec = total_audio_samples / float(tts.sample_rate)
     rtf = total_time / total_audio_sec if total_audio_sec > 0 else 0
     print(f"\n✓ Generated {total_audio_sec:.2f}s of audio across {chunk_count} chunks in {total_time:.2f}s")
     print(f"  Real-Time Factor (RTF): {rtf:.3f} (< 1.0 means faster than real-time)")
@@ -87,7 +88,7 @@ def main():
     for audio_chunk in tts.stream(simulate_llm_stream(), return_type="waveform"):
         stream_chunks += 1
         elapsed = time.time() - t0
-        dur = len(audio_chunk) / 24000.0
+        dur = len(audio_chunk) / float(tts.sample_rate)
         print(f"  [Audio Chunk {stream_chunks}] Duration: {dur:.2f}s at +{elapsed:.2f}s")
 
     print(f"✓ LLM streaming synthesis complete in {time.time() - t0:.2f}s\n")
@@ -103,7 +104,21 @@ def main():
         total_bytes += len(pcm)
         print(f"  [PCM Chunk {byte_chunks}] Received {len(pcm)} bytes of raw 16-bit PCM")
 
-    print(f"✓ Total raw PCM data: {total_bytes} bytes (24 kHz, 16-bit, mono)\n")
+    print(f"✓ Total raw PCM data: {total_bytes} bytes ({tts.sample_rate} Hz, 16-bit, mono)\n")
+
+    # 4b. Async streaming (astream)
+    print("-----------------------------------------------------------------")
+    print("Demo 3b: Async Streaming (astream)")
+    print("-----------------------------------------------------------------")
+
+    async def _collect_async_stream():
+        chunks = []
+        async for chunk in tts.astream("สวัสดีครับ นี่คือการสังเคราะห์แบบ async"):
+            chunks.append(len(chunk))
+        return chunks
+
+    async_chunks = asyncio.run(_collect_async_stream())
+    print(f"✓ Async stream produced {len(async_chunks)} chunks: {async_chunks}\n")
 
     # 5. RealtimeTTS Library compatibility
     print("-----------------------------------------------------------------")

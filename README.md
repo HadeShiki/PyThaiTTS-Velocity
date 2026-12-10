@@ -42,6 +42,59 @@ file = tts.tts("ภาษาไทย ง่าย มาก มาก", filenam
 wave = tts.tts("ภาษาไทย ง่าย มาก มาก",return_type="waveform") # It will get waveform.
 ```
 
+All backends share one output contract: `return_type="waveform"` always returns a
+1-D `numpy.float32` mono array in [-1, 1], and files are written at the backend's
+own sample rate. Ask the loaded model instead of hard-coding values:
+
+```python
+print(tts.sample_rate)  # e.g. 24000 for fastthaig2p
+print(tts.voices())     # e.g. ["thai_som"] ([] means a single fixed voice)
+```
+
+Long text is handled for you: input exceeding the Kokoro phoneme limit
+(510 phonemes) is chunked automatically and joined with crossfades.
+`speed` is a per-call parameter (`tts.tts(text, speed=1.2)`) and never changes
+the model's configured default.
+
+### Configuration with TTSConfig
+
+```python
+from pythaitts import TTS, TTSConfig
+
+tts = TTS(config=TTSConfig(pretrained="fastthaig2p", device="cpu"))
+# Explicit arguments win over the config:
+tts = TTS(device="cuda", config=TTSConfig(device="cpu"))
+```
+
+### SSML-lite: breaks and prosody
+
+```python
+ssml = (
+    '<speak>สวัสดีครับ<break time="600ms"/>'
+    '<prosody rate="1.4" volume="+3dB">ช่วงนี้พูดเร็วขึ้น</prosody>'
+    " จบครับ</speak>"
+)
+wave = tts.tts(ssml, return_type="waveform")  # break = real silence, rate/volume applied per segment
+```
+
+Supported: `<break time="500ms"|"2s" strength="weak|medium|strong"/>` and
+`<prosody rate="1.5"|"150%"|"slow"|"fast" volume="+3dB"|"-2dB"|"50%">`.
+Other tags (`<speak>`, `<emphasis>`, `<p>`, ...) are transparent.
+Pass `ssml=False` to flatten markup to plain text (breaks become comma pauses).
+`pitch` is parsed but not supported by the Kokoro backends.
+
+### Async API
+
+```python
+import asyncio
+
+wave = asyncio.run(tts.atts("สวัสดีครับ", return_type="waveform"))
+
+async def main():
+    async for chunk in tts.astream("สวัสดีครับ ยินดีต้อนรับ"):
+        pass  # play or forward each float32 chunk
+```
+
 ### Using Different TTS Models
 
 PyThaiTTS supports multiple TTS models. You can specify which model to use:
@@ -50,34 +103,42 @@ PyThaiTTS supports multiple TTS models. You can specify which model to use:
 from pythaitts import TTS
 
 # Use FastThaiG2P (default) (default voice: thai_som)
-# FastThaiG2P Sample Rate is 24000 Hz
 tts = TTS(pretrained="fastthaig2p")
 file = tts.tts("สวัสดีครับ", speaker_idx="thai_som", filename="output.wav")
 
 # Use MakHamTTS Paradee (standalone, single-voice 8MB quantized INT8 ONNX model, offline without download)
-# MakHamTTS Paradee Sample Rate is 24000 Hz
 tts = TTS(pretrained="makham_paradee")
 file = tts.tts("สวัสดีค่ะ", filename="output.wav")
 
 # Use MakHamTTS (Kokoro-82M Thai base model, voices: newvoice_female, newvoice_male)
-# MakHamTTS Sample Rate is 24000 Hz
 tts = TTS(pretrained="makham")
 file = tts.tts("สวัสดีค่ะ", speaker_idx="newvoice_female", filename="output.wav")
 
 # Use Lunarlist ONNX
-# Sample Rate is 22050 Hz
 tts = TTS(pretrained="lunarlist_onnx")
 file = tts.tts("ภาษาไทย ง่าย มาก", filename="output.wav")
 
 # Use VachanaTTS (default voices: th_f_1, th_m_1, th_f_2, th_m_2)
-# Sample Rate is 22050 Hz
 tts = TTS(pretrained="vachana")
 file = tts.tts("สวัสดีครับ", speaker_idx="th_f_1", filename="output.wav")
 
 # Use KhanomTan
-# Sample Rate is 16000 Hz
 tts = TTS(pretrained="khanomtan")
 file = tts.tts("ภาษาไทย", speaker_idx="Linda", filename="output.wav")
+```
+
+### Loudness and delivery-rate conversion
+
+Waveforms can be measured, loudness-normalized (RMS gain + soft limiter instead
+of hard clipping), and written at a delivery sample rate such as 16 kHz:
+
+```python
+from pythaitts.audio import measure_audio, normalize_loudness, write_wav
+
+wave = tts.tts("สวัสดีครับ", return_type="waveform")
+print(measure_audio(wave))  # peak/RMS in linear and dBFS
+wave = normalize_loudness(wave, target_rms_dbfs=-16.0)
+write_wav("hello_16k.wav", wave, tts.sample_rate, target_sample_rate=16000)
 ```
 
 ### Real-time / Streaming TTS (FastThaiG2P)
@@ -92,7 +153,8 @@ from pythaitts import TTS
 
 tts = TTS(pretrained="fastthaig2p")
 
-# Stream audio chunks as 24kHz float32 NumPy arrays
+# Stream audio chunks as float32 NumPy arrays at tts.sample_rate
+# (the next chunk is synthesized ahead while you consume the current one)
 for audio_chunk in tts.stream("สวัสดีครับ ยินดีต้อนรับสู่ระบบเรียลไทม์ทีทีเอส"):
     print(f"Audio chunk shape: {audio_chunk.shape}")
 
@@ -198,6 +260,10 @@ tts.add_custom_dict({"ก.พ.": "กอ-พอ"})
 
 # 4. Load from a JSON or TSV file
 tts.set_custom_dict("my_words.json")
+
+# Persistent user lexicon: pronunciations saved to a JSON file survive restarts
+tts.add_custom_word("เพชรบุรี", "เพ็ดชะบุรี", lexicon_path="my_lexicon.json")
+tts.save_custom_dict("my_lexicon.json")
 ```
 
 You can also use custom dictionaries with G2P directly:
@@ -214,7 +280,9 @@ print(g2p.convert("ผมไปเพชรบุรี"))
 
 PyThaiTTS includes automatic text preprocessing to improve TTS quality:
 - **Number to Thai text conversion**: Converts digits (e.g., "123") to Thai text (e.g., "หนึ่งร้อยยี่สิบสาม")
+- **Extended number formats**: IP addresses (`192.168.1.1`), ranges (`1-5` → หนึ่งถึงห้า), slash dates (`1/1/2567`), percents (`50%`), and currency symbols (`฿100`, `$9.99`)
 - **Mai yamok (ๆ) expansion**: Expands the Thai repetition character (e.g., "ดีๆ" becomes "ดีดี")
+- **LLM/Markdown cleanup** (`clean_llm=True`, default in `tts()`): strips Markdown/HTML decoration, bare URLs, and emoji so LLM output is not read aloud verbatim; link text and code-fence contents are kept. Disable with `clean_llm=False`.
 
 Preprocessing is enabled by default:
 
