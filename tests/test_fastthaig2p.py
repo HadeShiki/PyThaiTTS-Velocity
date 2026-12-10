@@ -26,6 +26,31 @@ class TestFastThaiG2PComponents(unittest.TestCase):
         self.assertEqual(normalize("โทร 081-234-5678"), expected)
         self.assertEqual(normalize("โทร 0812345678"), expected)
 
+    def test_common_phrases_do_not_add_a_syllable_before_y_words(self):
+        g2p = G2P()
+        self.assertEqual(g2p.convert("อยากได้"), "/jaːk̚˨˩.daːj˥˩/")
+        self.assertEqual(g2p.convert("อยู่ดี"), "/juː˨˩.diː˧/")
+        self.assertEqual(g2p.convert("อย่างนั้น"), "/jaːŋ˨˩.nan˦˥/")
+        self.assertEqual(
+            g2p.convert("อย่างใดอย่างหนึ่ง"),
+            "/jaːŋ˨˩.daj˧.jaːŋ˨˩.nɯŋ˨˩/",
+        )
+
+    def test_common_loanwords_have_whole_word_pronunciations(self):
+        g2p = G2P()
+        self.assertEqual(
+            g2p.convert("วิดีโอคอล"),
+            "/wi˦˥.diː˧.ʔoː˧.kʰɔːn˧/",
+        )
+        self.assertEqual(
+            g2p.convert("อินฟลูเอนเซอร์"),
+            "/ʔin˧.fluː˧.ʔeːn˧.sɤː˧/",
+        )
+        self.assertEqual(
+            g2p.convert("ยูทูบเบอร์"),
+            "/juː˧.tʰuːp̚˥˩.bɤː˧/",
+        )
+
     def test_normalizer_decimal(self):
         self.assertEqual(normalize("3.14"), "สามจุดหนึ่งสี่")
 
