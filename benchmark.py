@@ -3,6 +3,7 @@ import statistics
 import time
 
 import numpy as np
+from pythaitts._native import available as native_available
 
 
 def measure(func, repeats):
@@ -27,6 +28,12 @@ def main():
     tts = TTS(pretrained=args.model)
     load_time = time.perf_counter() - started
 
+    g2p_timings = []
+    for _ in range(args.repeats):
+        started = time.perf_counter()
+        tts.model._text_to_phonemes(args.text)
+        g2p_timings.append(time.perf_counter() - started)
+
     timings, audio = measure(
         lambda: tts.tts(args.text, return_type="waveform"),
         args.repeats,
@@ -35,6 +42,8 @@ def main():
     duration = len(audio) / tts.model.sample_rate
     median = statistics.median(timings)
     print(f"model_load_seconds={load_time:.4f}")
+    print(f"native_cpp_enabled={native_available()}")
+    print(f"g2p_median_seconds={statistics.median(g2p_timings):.6f}")
     print(f"cold_or_warm_median_seconds={median:.4f}")
     print(f"audio_seconds={duration:.4f}")
     print(f"real_time_factor={median / duration:.4f}")
