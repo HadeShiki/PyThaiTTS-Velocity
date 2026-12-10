@@ -11,6 +11,8 @@ import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
+from pythaitts.audio import to_waveform
+
 
 # from https://huggingface.co/lunarlist/tts-thai-last-step
 index_list=['ก', 'ข', 'ค', 'ฆ', 'ง', 'จ', 'ฉ', 'ช', 'ซ', 'ฌ', 'ญ', 'ฎ', 'ฏ', 'ฐ', 'ฑ', 'ฒ', 'ณ', 'ด', 'ต', 'ถ', 'ท', 'ธ', 'น', 'บ', 'ป', 'ผ', 'ฝ', 'พ', 'ฟ', 'ภ', 'ม', 'ย', 'ร', 'ฤ', 'ล', 'ว', 'ศ', 'ษ', 'ส', 'ห', 'ฬ', 'อ', 'ฮ', 'ะ', 'ั', 'า', 'ำ', 'ิ', 'ี', 'ึ', 'ื', 'ุ', 'ู', 'เ', 'แ', 'โ', 'ใ', 'ไ', 'ๅ', '็', '่', '้', '๊', '๋', '์', ' ']
@@ -167,6 +169,9 @@ def inference(text, encoder, decoder_iter, postnet):
     return mel_outputs_postnet
 
 class LunarlistONNX:
+    sample_rate = 22050
+    SUPPORTED_VOICES = []
+
     def __init__(self) -> None:
         self.encoder = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2encoder-th.onnx"))
         self.decoder = ort.InferenceSession(hf_hub_download(repo_id="pythainlp/thaitts-onnx",filename="tacotron2decoder-th.onnx"))
@@ -178,7 +183,7 @@ class LunarlistONNX:
     def __call__(self, text: str,return_type: str = "file", filename: str = None):
         wavs = self.tts(text)
         if return_type == "waveform":
-            return wavs[0][0, 0, :]
+            return to_waveform(wavs[0][0, 0, :])
         import soundfile as sf
         if filename != None:
             sf.write(filename, wavs[0][0, 0, :], 22050)

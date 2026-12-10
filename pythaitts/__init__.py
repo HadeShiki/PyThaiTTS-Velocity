@@ -4,18 +4,16 @@ PyThaiTTS
 """
 __version__ = "1.0.0"
 
-from typing import Union, Iterable, Iterator, Optional, Dict, Any
+from dataclasses import dataclass, field
+from typing import Union, Iterable, Iterator, Optional, Dict, Any, List
 from pathlib import Path
 
+from pythaitts.audio import to_waveform, write_wav
 from pythaitts.preprocess import (
     preprocess_text,
     num_to_thai,
     expand_maiyamok,
     load_custom_dict,
-)
-from pythaitts.pretrained.makham import (
-    MakHamTTS,
-    MakHamTTSParadee,
 )
 from pythaitts.pretrained.fastthaig2p.en_g2p import (
     EnglishG2P,
@@ -33,14 +31,74 @@ from pythaitts.realtime import (
 )
 
 
+def __getattr__(name):
+    # MakHam backends pull in onnxruntime/huggingface_hub; load them lazily so
+    # ``import pythaitts`` stays usable for text-only callers.
+    if name in ("MakHamTTS", "MakHamTTSParadee"):
+        from pythaitts.pretrained.makham import MakHamTTS, MakHamTTSParadee
+
+        return {"MakHamTTS": MakHamTTS, "MakHamTTSParadee": MakHamTTSParadee}[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+@dataclass
+class TTSConfig:
+    """Declarative configuration for :class:`TTS`.
+
+    Explicit ``TTS(...)`` arguments take precedence over these fields.
+    ``model_path``/``voicepack_path``/``config_path`` are only forwarded to
+    backends that accept them when set.
+    """
+
+    pretrained: str = "fastthaig2p"
+    mode: str = "last_checkpoint"
+    version: str = "1.0"
+    device: str = "cpu"
+    custom_dict: Optional[Any] = None
+    model_path: Optional[str] = None
+    voicepack_path: Optional[str] = None
+    config_path: Optional[str] = None
+    extra: Dict[str, Any] = field(default_factory=dict)
+
+
+_KOKORO_BACKENDS = ("fastthaig2p", "FastThaiG2P", "makham", "MakHamTTS", "makham_paradee", "MakHamTTS_paradee")
+
+_BACKEND_SAMPLE_RATES = {
+    "fastthaig2p": 24000,
+    "FastThaiG2P": 24000,
+    "makham": 24000,
+    "MakHamTTS": 24000,
+    "makham_paradee": 24000,
+    "MakHamTTS_paradee": 24000,
+    "lunarlist_onnx": 22050,
+    "lunarlist": 22050,
+    "vachana": 22050,
+    "khanomtan": 16000,
+}
+
+_BACKEND_VOICES = {
+    "fastthaig2p": ["thai_som"],
+    "FastThaiG2P": ["thai_som"],
+    "makham": ["newvoice_female", "newvoice_male"],
+    "MakHamTTS": ["newvoice_female", "newvoice_male"],
+    "makham_paradee": [],
+    "MakHamTTS_paradee": [],
+    "lunarlist_onnx": [],
+    "lunarlist": [],
+    "vachana": ["th_f_1", "th_m_1", "th_f_2", "th_m_2"],
+    "khanomtan": ["Linda"],
+}
+
+
 class TTS:
     def __init__(
         self,
-        pretrained="fastthaig2p",
-        mode="last_checkpoint",
-        version="1.0",
-        device: str = "cpu",
+        pretrained: Optional[str] = None,
+        mode: Optional[str] = None,
+        version: Optional[str] = None,
+        device: Optional[str] = None,
         custom_dict: Optional[Union[Dict[str, str], str, Path, Iterable[Any]]] = None,
+        config: Optional[TTSConfig] = None,
         **kwargs,
     ) -> None:
         """
@@ -73,13 +131,53 @@ class TTS:
         For makham and makham_paradee tts models, \
         You can see more about MakHamTTS at `https://huggingface.co/pythainlp/MakHamTTS <https://huggingface.co/pythainlp/MakHamTTS>`_
         """
-        self.pretrained = pretrained
-        self.mode = mode
-        self.device = device
-        self.custom_dict = custom_dict
-        if custom_dict is not None:
-            kwargs["custom_dict"] = custom_dict
+        cfg = config or TTSConfig()
+        merged_extra = dict(cfg.extra or {})
+        merged_extra.update(kwargs)
+        for key in ("model_path", "voicepack_path", "config_path"):
+            value = getattr(cfg, key, None)
+            if value is not None and key not in merged_extra:
+                merged_extra[key] = value
+        kwargs = merged_extra
+
+        self.config = TTSConfig(
+            pretrained=pretrained or cfg.pretrained,
+            mode=mode or cfg.mode,
+            version=version or cfg.version,
+            device=device or cfg.device,
+            custom_dict=custom_dict if custom_dict is not None else cfg.custom_dict,
+            model_path=cfg.model_path,
+            voicepack_path=cfg.voicepack_path,
+            config_path=cfg.config_path,
+            extra=dict(kwargs),
+        )
+        self.pretrained = self.config.pretrained
+        self.mode = self.config.mode
+        self.device = self.config.device
+        self.custom_dict = self.config.custom_dict
+        version = self.config.version
+        if self.custom_dict is not None:
+            kwargs["custom_dict"] = self.custom_dict
         self.load_pretrained(version=version, **kwargs)
+
+    @property
+    def sample_rate(self) -> int:
+        """Sample rate (Hz) of waveform/file output for the loaded backend."""
+        rate = getattr(getattr(self, "model", None), "sample_rate", None)
+        if isinstance(rate, (int, float)) and not isinstance(rate, bool) and rate > 0:
+            return int(rate)
+        return int(_BACKEND_SAMPLE_RATES.get(self.pretrained, 24000))
+
+    def voices(self) -> List[str]:
+        """Voice/speaker names supported by the loaded backend ([] = fixed voice)."""
+        declared = getattr(getattr(self, "model", None), "SUPPORTED_VOICES", None)
+        if isinstance(declared, (list, tuple)) and declared:
+            return list(declared)
+        return list(_BACKEND_VOICES.get(self.pretrained, []))
+
+    @property
+    def supported_voices(self) -> List[str]:
+        return self.voices()
 
     def load_pretrained(self, version="1.0", **kwargs):
         """
@@ -134,6 +232,80 @@ class TTS:
         if hasattr(self.model, "set_custom_dict"):
             self.model.set_custom_dict(custom_dict)
 
+    def _map_speaker(self, speaker_idx):
+        if self.pretrained in ("fastthaig2p", "FastThaiG2P"):
+            if speaker_idx in ("Linda", "newvoice_female", None):
+                return "thai_som"
+        elif self.pretrained in ("makham", "MakHamTTS"):
+            if speaker_idx in ("Linda", "thai_som", None):
+                return "newvoice_female"
+        elif self.pretrained == "vachana":
+            if speaker_idx in ("thai_som", "Linda", "newvoice_female", None):
+                return "th_f_1"
+        elif self.pretrained not in _KOKORO_BACKENDS + ("lunarlist", "lunarlist_onnx", "vachana"):
+            if speaker_idx in ("thai_som", "newvoice_female", None):
+                return "Linda"
+        return speaker_idx
+
+    def _exceeds_phoneme_limit(self, text, custom_dict) -> bool:
+        """True when a Kokoro backend would reject ``text`` as too long."""
+        if self.pretrained not in _KOKORO_BACKENDS or not hasattr(self.model, "_text_to_phonemes"):
+            return False
+        try:
+            limit = int(getattr(self.model, "MAX_PHONEMES", 510))
+            phonemes = self.model._text_to_phonemes(text, custom_dict=custom_dict)
+            return len(phonemes) > limit
+        except Exception:
+            return False
+
+    def _tts_chunked(self, text, speaker_idx, return_type, filename, custom_dict, kwargs):
+        """Synthesize over-long Kokoro input in chunks and join the audio."""
+        from pythaitts.realtime import chunk_text, crossfade_audio
+
+        chunks = chunk_text(
+            text,
+            max_phonemes=400,
+            preprocess=False,
+            g2p_converter=lambda t: self.model._text_to_phonemes(t, custom_dict=custom_dict),
+            custom_dict=custom_dict,
+        )
+        if not chunks:
+            chunks = [text]
+        speaker_idx = self._map_speaker(speaker_idx)
+        call_kwargs = dict(kwargs)
+        if custom_dict is not None:
+            call_kwargs["custom_dict"] = custom_dict
+
+        joined = None
+        for chunk in chunks:
+            audio = to_waveform(
+                self.model(
+                    text=chunk,
+                    speaker_idx=speaker_idx,
+                    return_type="waveform",
+                    filename=None,
+                    **call_kwargs,
+                )
+            )
+            if audio.size == 0:
+                continue
+            if joined is None:
+                joined = audio
+            else:
+                joined = crossfade_audio(joined, audio, 10.0, self.sample_rate)
+        if joined is None:
+            joined = to_waveform([])
+
+        if return_type == "waveform":
+            return joined
+        if filename is None:
+            import tempfile
+
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
+                filename = fp.name
+        write_wav(filename, joined, self.sample_rate)
+        return str(filename)
+
     def tts(
         self,
         text: str,
@@ -179,40 +351,33 @@ class TTS:
                 custom_dict=effective_custom_dict,
             )
         
+        if self._exceeds_phoneme_limit(text, effective_custom_dict):
+            return self._tts_chunked(
+                text,
+                speaker_idx,
+                return_type,
+                filename,
+                effective_custom_dict,
+                kwargs,
+            )
+
         if self.pretrained == "lunarlist" or self.pretrained == "lunarlist_onnx":
-            return self.model(text=text, return_type=return_type, filename=filename)
+            result = self.model(text=text, return_type=return_type, filename=filename)
         elif self.pretrained == "vachana":
-            if speaker_idx in ("thai_som", "Linda", "newvoice_female", None):
-                speaker_idx = "th_f_1"
-            return self.model(
+            result = self.model(
                 text=text,
-                speaker_idx=speaker_idx,
+                speaker_idx=self._map_speaker(speaker_idx),
                 return_type=return_type,
                 filename=filename,
                 **kwargs,
             )
-        elif self.pretrained in ("fastthaig2p", "FastThaiG2P"):
-            if speaker_idx in ("Linda", "newvoice_female", None):
-                speaker_idx = "thai_som"
+        elif self.pretrained in ("fastthaig2p", "FastThaiG2P", "makham", "MakHamTTS"):
             call_kwargs = dict(kwargs)
             if effective_custom_dict is not None:
                 call_kwargs["custom_dict"] = effective_custom_dict
-            return self.model(
+            result = self.model(
                 text=text,
-                speaker_idx=speaker_idx,
-                return_type=return_type,
-                filename=filename,
-                **call_kwargs,
-            )
-        elif self.pretrained in ("makham", "MakHamTTS"):
-            if speaker_idx in ("Linda", "thai_som", None):
-                speaker_idx = "newvoice_female"
-            call_kwargs = dict(kwargs)
-            if effective_custom_dict is not None:
-                call_kwargs["custom_dict"] = effective_custom_dict
-            return self.model(
-                text=text,
-                speaker_idx=speaker_idx,
+                speaker_idx=self._map_speaker(speaker_idx),
                 return_type=return_type,
                 filename=filename,
                 **call_kwargs,
@@ -221,22 +386,25 @@ class TTS:
             call_kwargs = dict(kwargs)
             if effective_custom_dict is not None:
                 call_kwargs["custom_dict"] = effective_custom_dict
-            return self.model(
+            result = self.model(
                 text=text,
                 speaker_idx=speaker_idx,
                 return_type=return_type,
                 filename=filename,
                 **call_kwargs,
             )
-        if speaker_idx in ("thai_som", "newvoice_female", None):
-            speaker_idx = "Linda"
-        return self.model(
-            text=text,
-            speaker_idx=speaker_idx,
-            language_idx=language_idx,
-            return_type=return_type,
-            filename=filename,
-        )
+        else:
+            result = self.model(
+                text=text,
+                speaker_idx=self._map_speaker(speaker_idx),
+                language_idx=language_idx,
+                return_type=return_type,
+                filename=filename,
+            )
+
+        if return_type == "waveform":
+            return to_waveform(result)
+        return result
 
     def stream(
         self,
@@ -329,6 +497,7 @@ class TTS:
 
 __all__ = [
     "TTS",
+    "TTSConfig",
     "RealtimeTTS",
     "FastThaiG2PEngine",
     "PyThaiTTSEngine",

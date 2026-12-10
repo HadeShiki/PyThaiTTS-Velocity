@@ -337,7 +337,9 @@ class TestFastThaiG2PDirect(unittest.TestCase):
             # Test Linda maps to thai_som
             model.synthesize = Mock(return_value="test.wav")
             model("สวัสดี", speaker_idx="Linda", filename="test.wav")
-            model.synthesize.assert_called_once_with("สวัสดี", "test.wav")
+            model.synthesize.assert_called_once_with(
+                "สวัสดี", "test.wav", custom_dict=None, speed=None
+            )
 
         finally:
             for p in (dummy_config, dummy_voicepack, dummy_onnx):

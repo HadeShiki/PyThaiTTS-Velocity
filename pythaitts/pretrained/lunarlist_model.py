@@ -5,6 +5,9 @@ Lunarlist TTS model
 You can see more about lunarlist tts at `https://link.medium.com/OpPjQis6wBb <https://link.medium.com/OpPjQis6wBb>`_
 """
 import tempfile
+
+from pythaitts.audio import to_waveform
+
 try:
     import torch
 except ImportError:
@@ -12,6 +15,9 @@ except ImportError:
 
 
 class LunarlistModel:
+    sample_rate = 22050
+    SUPPORTED_VOICES = []
+
     def __init__(self, mode:str="last_checkpoint", device:str="cpu") -> None:
         try:
             from nemo.collections.tts.models import UnivNetModel
@@ -36,7 +42,7 @@ class LunarlistModel:
     def __call__(self, text: str,return_type: str = "file", filename: str = None):
         wavs = self.tts(text)
         if return_type == "waveform":
-            return wavs
+            return to_waveform(wavs[0])
         import soundfile as sf
         if filename != None:
             sf.write(filename, wavs[0], 22050)

@@ -255,8 +255,10 @@ class TTS:
         self,
         text: str,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
     ) -> "np.ndarray":
         """Convert Thai text to float32 audio array (24 kHz mono)."""
+        effective_speed = self.speed if speed is None else speed
         phonemes = self._text_to_phonemes(text, custom_dict=custom_dict)
         if not phonemes:
             return np.array([], dtype=np.float32)
@@ -276,10 +278,10 @@ class TTS:
                 {
                     "input_ids": input_ids,
                     "ref_s": ref,
-                    "speed": np.full(1, self.speed, dtype=np.float32),
+                    "speed": np.full(1, effective_speed, dtype=np.float32),
                 },
             )
-            return _trim_boundary_tokens(audio, durations)
+            return np.asarray(_trim_boundary_tokens(audio, durations), dtype=np.float32)
 
         import torch
 
@@ -291,10 +293,11 @@ class TTS:
         ).to(self._device)
         with torch.no_grad():
             audio, durations = self._model.forward_with_tokens(
-                input_ids, ref_t, speed=self.speed
+                input_ids, ref_t, speed=effective_speed
             )
-        return _trim_boundary_tokens(
-            audio.cpu().numpy(), durations.cpu().numpy()
+        return np.asarray(
+            _trim_boundary_tokens(audio.cpu().numpy(), durations.cpu().numpy()),
+            dtype=np.float32,
         )
 
     def synthesize(
@@ -302,10 +305,11 @@ class TTS:
         text: str,
         output_path: str | Path,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
     ) -> Path:
         """Convert Thai text to WAV file."""
         output_path = Path(output_path)
-        audio = self.generate(text, custom_dict=custom_dict)
+        audio = self.generate(text, custom_dict=custom_dict, speed=speed)
         audio_int16 = _float32_to_pcm16(audio)
         with wave.open(str(output_path), "wb") as wf:
             wf.setnchannels(1)
@@ -321,6 +325,7 @@ class TTS:
         return_type: str = "file",
         filename: Optional[str] = None,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
         **kwargs,
     ):
         """Generate speech from text using FastThaiG2P TTS.
@@ -341,13 +346,13 @@ class TTS:
                 f"Unsupported voice '{speaker_idx}'. Supported voices are: {', '.join(self.SUPPORTED_VOICES)}"
             )
 
-        if "speed" in kwargs:
-            self.speed = kwargs["speed"]
+        if speed is None and "speed" in kwargs:
+            speed = kwargs.pop("speed")
+        elif "speed" in kwargs:
+            kwargs.pop("speed")
 
         if return_type == "waveform":
-            if custom_dict is not None:
-                return self.generate(text, custom_dict=custom_dict)
-            return self.generate(text)
+            return self.generate(text, custom_dict=custom_dict, speed=speed)
         else:
             import tempfile
 
@@ -355,10 +360,7 @@ class TTS:
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
                     filename = fp.name
 
-            if custom_dict is not None:
-                self.synthesize(text, filename, custom_dict=custom_dict)
-            else:
-                self.synthesize(text, filename)
+            self.synthesize(text, filename, custom_dict=custom_dict, speed=speed)
             return str(filename)
 
     def stream(
@@ -371,6 +373,7 @@ class TTS:
         max_phonemes: int = 400,
         custom_dict: Optional[Union[dict[str, str], str, Path, Iterable]] = None,
         crossfade_ms: float = 10.0,
+        speed: Optional[float] = None,
         **kwargs,
     ):
         """Stream Thai speech generation chunk by chunk in real-time.
@@ -393,9 +396,9 @@ class TTS:
             raise ValueError(
                 f"Unsupported voice '{speaker_idx}'. Supported voices are: {', '.join(self.SUPPORTED_VOICES)}"
             )
-        orig_speed = self.speed
+        effective_speed = self.speed if speed is None else speed
         if "speed" in kwargs:
-            self.speed = kwargs["speed"]
+            effective_speed = kwargs.pop("speed")
 
         from pythaitts.realtime import _AudioPlayer, stream_text_to_chunks
 
@@ -417,6 +420,7 @@ class TTS:
                         self.generate,
                         chunk,
                         custom_dict=custom_dict,
+                        speed=effective_speed,
                     )
                     if pending is not None:
                         audio = pending.result()
@@ -460,7 +464,6 @@ class TTS:
             finally:
                 executor.shutdown(wait=True)
         finally:
-            self.speed = orig_speed
             if player is not None:
                 player.close()
 

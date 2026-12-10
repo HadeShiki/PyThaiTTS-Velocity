@@ -14,9 +14,14 @@ import tempfile
 from TTS.utils.synthesizer import Synthesizer
 from huggingface_hub import hf_hub_download
 
+from pythaitts.audio import to_waveform
+
 
 class KhanomTan:
+    SUPPORTED_VOICES = []
+
     def __init__(self, mode, version="1.0") -> None:
+        self.sample_rate = 16000
         self.version = version
         if self.version not in ["1.0","1.1"]:
             raise NotImplementedError("KhanomTan don't have v{0}.".format(self.version))
@@ -42,6 +47,20 @@ class KhanomTan:
             fp.write(_temp)
         self.config_path = "config-khanomtan.json"
         self.load_synthesizer(mode)
+        self.sample_rate = self._probe_sample_rate()
+        speakers = getattr(self.synthesizer, "speakers", None)
+        if speakers:
+            try:
+                self.SUPPORTED_VOICES = list(speakers)
+            except TypeError:
+                pass
+    def _probe_sample_rate(self) -> int:
+        rate = getattr(self.synthesizer, "output_sample_rate", None)
+        if rate:
+            return int(rate)
+        audio_cfg = getattr(getattr(self.synthesizer, "tts_config", None), "audio", None)
+        rate = getattr(audio_cfg, "sample_rate", None)
+        return int(rate) if rate else 16000
     def load_synthesizer(self, mode):
         """
         mode: The model mode (best_mode or last_checkpoint)
@@ -69,7 +88,7 @@ class KhanomTan:
     def __call__(self, text: str, speaker_idx: str, language_idx: str, return_type: str = "file", filename: str = None):
         wavs = self.synthesizer.tts(text, speaker_idx, language_idx)
         if return_type == "waveform":
-            return wavs
+            return to_waveform(wavs)
         if filename != None:
             with open(filename, "wb") as fp:
                 self.synthesizer.save_wav(wavs, path=filename)

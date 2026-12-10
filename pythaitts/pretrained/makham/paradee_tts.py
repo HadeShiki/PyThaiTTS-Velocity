@@ -25,6 +25,7 @@ class MakHamTTSParadee:
     """
 
     MAX_PHONEMES = 510
+    SUPPORTED_VOICES = []
 
     def __init__(
         self,
@@ -80,8 +81,10 @@ class MakHamTTSParadee:
         self,
         text: str,
         custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
     ) -> np.ndarray:
         """Convert Thai text to float32 audio array (24 kHz mono)."""
+        effective_speed = self.speed if speed is None else speed
         phonemes = self._text_to_phonemes(text, custom_dict=custom_dict)
         if not phonemes:
             return np.array([], dtype=np.float32)
@@ -96,20 +99,21 @@ class MakHamTTSParadee:
             None,
             {
                 "input_ids": np.array([ids], dtype=np.int64),
-                "speed": np.array([self.speed], dtype=np.float32),
+                "speed": np.array([effective_speed], dtype=np.float32),
             },
         )[0][0]
-        return audio
+        return np.asarray(audio, dtype=np.float32).reshape(-1)
 
     def synthesize(
         self,
         text: str,
         output_path: Union[str, Path],
         custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
     ) -> Path:
         """Convert Thai text to WAV file."""
         output_path = Path(output_path)
-        audio = self.generate(text, custom_dict=custom_dict)
+        audio = self.generate(text, custom_dict=custom_dict, speed=speed)
         audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
         with wave.open(str(output_path), "wb") as wf:
             wf.setnchannels(1)
@@ -125,6 +129,7 @@ class MakHamTTSParadee:
         return_type: str = "file",
         filename: Optional[str] = None,
         custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
         **kwargs,
     ):
         """Generate speech from text using MakHamTTS Paradee.
@@ -137,11 +142,13 @@ class MakHamTTSParadee:
         :param kwargs: Additional parameters (e.g. speed)
         :return: File path if return_type is 'file', otherwise audio waveform (np.ndarray)
         """
-        if "speed" in kwargs:
-            self.speed = kwargs["speed"]
+        if speed is None and "speed" in kwargs:
+            speed = kwargs.pop("speed")
+        elif "speed" in kwargs:
+            kwargs.pop("speed")
 
         if return_type == "waveform":
-            return self.generate(text, custom_dict=custom_dict)
+            return self.generate(text, custom_dict=custom_dict, speed=speed)
         else:
             import tempfile
 
@@ -149,7 +156,7 @@ class MakHamTTSParadee:
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as fp:
                     filename = fp.name
 
-            self.synthesize(text, filename, custom_dict=custom_dict)
+            self.synthesize(text, filename, custom_dict=custom_dict, speed=speed)
             return str(filename)
 
     def stream(
@@ -161,12 +168,13 @@ class MakHamTTSParadee:
         preprocess: bool = True,
         max_phonemes: int = 400,
         custom_dict: Optional[Union[dict, str, Path, Iterable]] = None,
+        speed: Optional[float] = None,
         **kwargs,
     ):
         """Stream Thai speech generation chunk by chunk in real-time."""
-        orig_speed = self.speed
+        effective_speed = self.speed if speed is None else speed
         if "speed" in kwargs:
-            self.speed = kwargs["speed"]
+            effective_speed = kwargs.pop("speed")
 
         from pythaitts.realtime import _AudioPlayer, stream_text_to_chunks
 
@@ -180,7 +188,7 @@ class MakHamTTSParadee:
                 g2p_converter=lambda t: self._text_to_phonemes(t, custom_dict=custom_dict),
             )
             for chunk in chunks:
-                audio = self.generate(chunk, custom_dict=custom_dict)
+                audio = self.generate(chunk, custom_dict=custom_dict, speed=effective_speed)
                 if len(audio) == 0:
                     continue
 
@@ -208,7 +216,6 @@ class MakHamTTSParadee:
                         f"Unsupported return_type '{return_type}'. Choose 'waveform', 'bytes', or 'file'."
                     )
         finally:
-            self.speed = orig_speed
             if player is not None:
                 player.close()
 

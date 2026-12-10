@@ -65,7 +65,6 @@ def crossfade_tail(previous: np.ndarray, current: np.ndarray, crossfade_ms: floa
         + current[:overlap] * weights
     )
     return crossfaded
-    return joined
 
 # Try importing BaseEngine from RealtimeTTS library
 try:
@@ -310,6 +309,7 @@ def stream_text_to_chunks(
                         max_phonemes=max_phonemes,
                         preprocess=preprocess,
                         g2p_converter=g2p_converter,
+                        custom_dict=custom_dict,
                     ):
                         yield c
             buffer = parts[-1]
@@ -341,6 +341,7 @@ def stream_text_to_chunks(
                         max_phonemes=max_phonemes,
                         preprocess=preprocess,
                         g2p_converter=g2p_converter,
+                        custom_dict=custom_dict,
                     ):
                         yield c
             buffer = sents[-1]
@@ -363,6 +364,7 @@ def stream_text_to_chunks(
                         max_phonemes=max_phonemes,
                         preprocess=preprocess,
                         g2p_converter=g2p_converter,
+                        custom_dict=custom_dict,
                     ):
                         yield c
                 buffer = "".join(words[cutoff:])
@@ -374,6 +376,7 @@ def stream_text_to_chunks(
             max_phonemes=max_phonemes,
             preprocess=preprocess,
             g2p_converter=g2p_converter,
+            custom_dict=custom_dict,
         ):
             yield c
 

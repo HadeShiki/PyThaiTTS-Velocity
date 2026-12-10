@@ -12,6 +12,8 @@ import wave
 import numpy as np
 import os
 
+from pythaitts.audio import to_waveform
+
 
 class VachanaTTS:
     # Supported voice options
@@ -22,6 +24,7 @@ class VachanaTTS:
         Initialize VachanaTTS model.
         The model will be automatically downloaded from HuggingFace on first use.
         """
+        self.sample_rate = None
         try:
             from vachanatts import TTS as VachanaTTS_TTS
             self.tts_func = VachanaTTS_TTS
@@ -73,9 +76,11 @@ class VachanaTTS:
                 
                 # Read the waveform from the file
                 with wave.open(temp_filename, 'rb') as wav_file:
+                    self.sample_rate = wav_file.getframerate()
                     n_frames = wav_file.getnframes()
                     audio_data = wav_file.readframes(n_frames)
                     sample_width = wav_file.getsampwidth()
+                    n_channels = wav_file.getnchannels()
                     
                     # Convert bytes to numpy array based on sample width
                     if sample_width == 1:
@@ -86,8 +91,10 @@ class VachanaTTS:
                         waveform = np.frombuffer(audio_data, dtype=np.int32)
                     else:
                         raise ValueError(f"Unsupported sample width: {sample_width} bytes")
+                    if n_channels > 1:
+                        waveform = waveform.reshape(-1, n_channels)[:, 0]
                 
-                return waveform
+                return to_waveform(waveform)
             finally:
                 # Clean up temp file
                 if temp_filename and os.path.exists(temp_filename):
@@ -107,5 +114,10 @@ class VachanaTTS:
                 noise_scale=noise_scale,
                 noise_w_scale=noise_w_scale
             )
+            try:
+                with wave.open(filename, 'rb') as wav_file:
+                    self.sample_rate = wav_file.getframerate()
+            except Exception:
+                pass
             
             return filename
