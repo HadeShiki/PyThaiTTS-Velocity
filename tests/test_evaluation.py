@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from evaluation.common import load_cases, write_ratings_template
+from evaluation.ab import prepare_study, summarize_responses
 from evaluation.report import summarize, write_report
 from evaluation.run import synthesize
 
@@ -48,7 +49,6 @@ class TestListeningEvaluation(unittest.TestCase):
             report_path = Path(directory) / "summary.csv"
             write_report(rows, report_path)
             self.assertTrue(report_path.exists())
-            write_report(rows, report_path)
 
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["category"], "questions")
@@ -117,6 +117,107 @@ class TestListeningEvaluation(unittest.TestCase):
             self.assertEqual(row["case_id"], "case_01")
             self.assertEqual(row["audio_seconds"], "0.010000")
 
+    def test_blind_study_pairs_prompts_and_balances_clip_order(self):
+        cases = [
+            {"id": f"case_{index}", "category": "tones", "text": f"prompt {index}"}
+            for index in range(4)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            manifest_a = self._write_manifest(directory, "A", cases)
+            manifest_b = self._write_manifest(directory, "B", cases)
+            html_path, answer_key_path = prepare_study(
+                manifest_a,
+                manifest_b,
+                Path(directory) / "study",
+                seed=23,
+            )
+
+            with open(answer_key_path, encoding="utf-8-sig", newline="") as source:
+                answer_rows = list(csv.DictReader(source))
+            html = html_path.read_text(encoding="utf-8")
+
+            self.assertEqual(len(answer_rows), len(cases))
+            self.assertEqual(
+                sum(row["clip1_system"] == "A" for row in answer_rows),
+                2,
+            )
+            self.assertNotIn("clip1_system", html)
+            self.assertNotIn("clip2_system", html)
+            for row in answer_rows:
+                self.assertTrue(
+                    (html_path.parent / "audio" / row["clip1_audio"]).exists()
+                )
+                self.assertTrue(
+                    (html_path.parent / "audio" / row["clip2_audio"]).exists()
+                )
+
+    def test_ab_summary_ignores_missing_scores_and_counts_ties(self):
+        with tempfile.TemporaryDirectory() as directory:
+            answer_key = Path(directory) / "answer_key.csv"
+            with open(answer_key, "w", encoding="utf-8", newline="") as destination:
+                writer = csv.DictWriter(
+                    destination,
+                    fieldnames=(
+                        "case_id",
+                        "category",
+                        "clip1_system",
+                        "clip2_system",
+                        "clip1_audio",
+                        "clip2_audio",
+                    ),
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "case_id": "case_01",
+                        "category": "questions",
+                        "clip1_system": "A",
+                        "clip2_system": "B",
+                    }
+                )
+                writer.writerow(
+                    {
+                        "case_id": "case_02",
+                        "category": "questions",
+                        "clip1_system": "B",
+                        "clip2_system": "A",
+                    }
+                )
+
+            responses = Path(directory) / "responses.csv"
+            with open(responses, "w", encoding="utf-8", newline="") as destination:
+                writer = csv.DictWriter(destination, fieldnames=(
+                    "listener_id", "case_id", "preferred_clip",
+                    "naturalness_clip1", "pronunciation_clip1", "prosody_clip1",
+                    "naturalness_clip2", "pronunciation_clip2", "prosody_clip2", "notes",
+                ))
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "case_id": "case_01",
+                        "preferred_clip": "clip1",
+                        "naturalness_clip1": "4",
+                        "naturalness_clip2": "2",
+                    }
+                )
+                writer.writerow(
+                    {
+                        "case_id": "case_02",
+                        "preferred_clip": "tie",
+                        "prosody_clip1": "5",
+                    }
+                )
+
+            rows = summarize_responses(responses, answer_key)
+
+        by_system = {row["system"]: row for row in rows}
+        self.assertEqual(by_system["A"]["preference_n"], 2)
+        self.assertEqual(by_system["A"]["ties"], 1)
+        self.assertEqual(by_system["A"]["preference_share"], "0.750")
+        self.assertEqual(by_system["A"]["naturalness_mean"], "4.00")
+        self.assertEqual(by_system["B"]["naturalness_mean"], "2.00")
+        self.assertEqual(by_system["B"]["prosody_mean"], "5.00")
+
     @staticmethod
     def _write_cases(directory, cases):
         path = Path(directory) / "cases.jsonl"
@@ -124,3 +225,32 @@ class TestListeningEvaluation(unittest.TestCase):
             for case in cases:
                 destination.write(json.dumps(case, ensure_ascii=False) + "\n")
         return path
+
+    @staticmethod
+    def _write_manifest(directory, system, cases):
+        system_dir = Path(directory) / system
+        system_dir.mkdir()
+        manifest_path = system_dir / "manifest.csv"
+        with open(manifest_path, "w", encoding="utf-8", newline="") as destination:
+            fields = (
+                "case_id",
+                "category",
+                "text",
+                "audio_path",
+                "generation_seconds",
+                "audio_seconds",
+            )
+            writer = csv.DictWriter(destination, fieldnames=fields)
+            writer.writeheader()
+            for case in cases:
+                audio_name = f"{case['id']}.wav"
+                (system_dir / audio_name).write_bytes(b"wav")
+                writer.writerow(
+                    {
+                        "case_id": case["id"],
+                        "category": case["category"],
+                        "text": case["text"],
+                        "audio_path": audio_name,
+                    }
+                )
+        return manifest_path
