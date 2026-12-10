@@ -24,6 +24,8 @@ limitations under the License.
 from __future__ import annotations
 
 import re
+from pythaitts._native import available as _native_available
+from pythaitts._native import ipa_to_kokoro as _native_ipa_to_kokoro
 
 
 # Thai tone → Kokoro intonation mark (one symbol per tone, no mergers)
@@ -64,6 +66,9 @@ def ipa_to_kokoro(ipa: str) -> str:
     Returns:
         Kokoro phoneme string e.g. 'sa↓.wat↓.diː→ kʰrap↗'
     """
+    if _native_available():
+        return _native_ipa_to_kokoro(ipa)
+
     # Strip slashes, join words with space
     phonemes = " ".join(p.strip("/") for p in ipa.split() if p.startswith("/"))
     if not phonemes:
